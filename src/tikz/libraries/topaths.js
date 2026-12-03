@@ -12,6 +12,42 @@ const CURVE_DISTANCE_KEYS = new Set([
   "in max distance"
 ]);
 
+const LOOP_HANDLER = "tikzkit loop to path";
+const CURVE_KEYS = new Set([
+  "curve to", "bend left", "bend right", "in", "out", "looseness",
+  "in looseness", "out looseness", "in control", "out control", "controls", ...CURVE_DISTANCE_KEYS
+]);
+
+export const toPathStyles = {
+  loop: { [LOOP_HANDLER]: true },
+  "loop above": { above: true, out: 105, in: 75, loop: true },
+  "loop below": { below: true, out: 285, in: 255, loop: true },
+  "loop left": { left: true, out: 195, in: 165, loop: true },
+  "loop right": { right: true, out: 15, in: -15, loop: true },
+  "every loop": { "->": true, "shorten >=": "1pt" },
+  "line to": { "to path": "-- (\\tikztotarget) \\tikztonodes" },
+  "move to": { "to path": "(\\tikztotarget) \\tikztonodes" }
+};
+
+// The loop is a to-path replacement, not a test for coincident points. TikZ's
+// curve setters replace it again; only the handler still installed at use time
+// may discard the target and execute the loop's defaults and every-loop hook.
+export function selectToPath(options) {
+  let kind = "line";
+  let template;
+  for (const [key, value] of Object.entries(options)) {
+    if (key === LOOP_HANDLER) kind = "loop";
+    else if (CURVE_KEYS.has(key)) kind = "curve";
+    else if (key === "to path") {
+      kind = "template";
+      template = value;
+    }
+  }
+  return { kind, template: kind === "template" ? template : undefined };
+}
+
+export const loopPathOptions = { looseness: 8, "min distance": "5mm", "every loop": true };
+
 export const TO_PATH_START_ALIAS = "tikzkit@to@start";
 export const TO_PATH_TARGET_ALIAS = "tikzkit@to@target";
 const TO_PATH_NODES_SENTINEL = "tikzkit@to@nodes";
@@ -86,7 +122,9 @@ export function curveToSpecFromOptions(options = {}, from, to, helpers = {}) {
   const parseDistance = helpers.parseDistance || (() => null);
 
   for (const [key, value] of Object.entries(options || {})) {
-    if (key === "bend angle") {
+    if (key === "curve to") {
+      state.active = true;
+    } else if (key === "bend angle") {
       state.bendAngle = parseAngle(value, state.bendAngle);
     } else if (key === "bend left" || key === "bend right") {
       state.bendAngle = parseAngle(value, state.bendAngle);
@@ -314,6 +352,7 @@ export const tikzLibrary = {
     "bend left/right with relative chord directions",
     "out/in and relative angle controls",
     "looseness plus independent out/in looseness",
+    "ordered loop path replacement, default or customized every loop, and cubic-timed labels",
     "distance and independent in/out exact distances",
     "min/max distance and independent in/out bounds",
     "source-ordered updates for distinct curve option keys",
@@ -327,6 +366,7 @@ export const tikzLibrary = {
   implements: [
     "to",
     "edge",
+    "loop", "loop above", "loop below", "loop left", "loop right", "every loop",
     "bend left",
     "bend right",
     "out",
@@ -362,3 +402,7 @@ tikzLibrary.implementedBy += "; src/engine/evaluate.js:resolveDynamicOptions for
 tikzLibrary.features.push("foreach-bound edge option keys resolved before to-path geometry");
 tikzLibrary.localSourceReviewed += "; /usr/local/texlive/2025/texmf-dist/tex/generic/pgf/utilities/pgffor.code.tex (iteration variables are bound while each edge body is executed)";
 tikzLibrary.notes += " Reviewed again on 2026-09-05 using the Bellman-Ford Beamer fixture: a slash-bound option variable whose value is `bend right` is expanded before curve-to selection, so both directed b/e edges receive independent cubic geometry and tangent-aligned arrow tips in every frame. The three selected-frame QA directories contain MacTeX, TikZKit, tikztosvg, and registered-diff artifacts. Arbitrary macro-generated comma lists and repeated identical-key timelines remain partial.";
+
+tikzLibrary.implementedBy += "; src/tikz/libraries/topaths.js:selectToPath/toPathStyles; src/engine/evaluate.js:buildPath/flushCubicInlineNodes";
+tikzLibrary.localSourceReviewed += "; tikzlibrarytopaths.code.tex:361-375 (loop replacement and every loop); tikz.code.tex:3032-3103 (separate edge paint versus grouped to)";
+tikzLibrary.notes += " Reviewed 2026-12-03: a selected loop replaces the target with its source, including for an empty target. A later curve key restores the written destination. Directional styles, the every loop hook, cubic-time labels and edge-local arrow shortening are covered by native probes and browser comparisons. See docs/qa/2026-12-03-topaths-loops.md.";

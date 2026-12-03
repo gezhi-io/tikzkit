@@ -1,0 +1,44 @@
+% The JS test supplies the same pictures it renders, plus label anchor queries.
+\documentclass{article}
+\usepackage{tikz}
+\pagestyle{empty}
+\makeatletter
+\newwrite\looptrace
+\immediate\openout\looptrace=loop.trace
+\def\LoopCase#1{\par\immediate\write\looptrace{CASE #1}}
+\def\LoopAnchor#1{%
+  \pgf@process{\pgfpointanchor{#1}{center}}%
+  \edef\centerxy{\the\pgf@x\space\the\pgf@y}%
+  \pgf@process{\pgfpointanchor{#1}{east}}%
+  \immediate\write\looptrace{A #1 \centerxy\space\the\pgf@x\space\the\pgf@y}}
+
+% Read the logical path before arrow shortening, with the effective paint of
+% *this* path. In particular, an edge is stroked separately from its parent.
+\let\originalusepath\pgfusepath
+\def\pgfusepath#1{%
+  \begingroup
+    \let\pgf@up@stroke\pgfutil@empty
+    \pgfset{#1}%
+    \ifx\pgf@up@stroke\pgfutil@empty\else
+      \pgfgetpath\savedpath
+      % These pictures use color shorthands (red/blue), i.e. the current color.
+      \convertcolorspec{named}{.}{rgb}\strokergb
+      \edef\paint{\ifx\pgf@start@tip@sequence\pgfutil@empty0\else1\fi\space
+        \ifx\pgf@end@tip@sequence\pgfutil@empty0\else1\fi\space
+        \the\pgf@shorten@start@additional\space
+        \the\pgf@shorten@end@additional\space\the\pgflinewidth\space| \strokergb}%
+      \def\pgfsyssoftpath@movetotoken##1##2{\edef\from{##1 ##2}}%
+      \def\pgfsyssoftpath@linetotoken##1##2{%
+        \immediate\write\looptrace{L \from\space ##1 ##2 | \paint}%
+        \edef\from{##1 ##2}}%
+      \def\pgfsyssoftpath@curvetosupportatoken##1##2##3##4##5##6##7##8{%
+        \immediate\write\looptrace{C \from\space ##1 ##2 ##4 ##5 ##7 ##8 | \paint}%
+        \edef\from{##7 ##8}}%
+      \savedpath
+    \fi
+  \endgroup
+  \originalusepath{#1}}
+\makeatother
+\begin{document}
+\input{pictures.tex}
+\end{document}

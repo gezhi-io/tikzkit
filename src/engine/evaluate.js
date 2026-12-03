@@ -156,7 +156,10 @@ import {
 import {
   constrainedCurveControlDistance,
   curveToSpecFromOptions,
+  loopPathOptions,
+  selectToPath,
   tikzCurveControlDistance,
+  toPathStyles,
   parseCustomToPathTemplate,
   TO_PATH_START_ALIAS,
   TO_PATH_TARGET_ALIAS
@@ -194,6 +197,7 @@ import {
   findTopLevel,
   normalizeColor,
   normalizeOptions,
+  resolveOptionKeys,
   parseOptions,
   splitTopLevel,
   applyStyleDeclarations, styleDefinitionsFromOptions,
@@ -236,6 +240,7 @@ const DEFAULT_TEX_VARIABLES = {
 };
 
 const BUILTIN_STYLES = {
+  ...toPathStyles,
   ...automataStyles,
   "every concept": {},
   concept: { circle: true, "tikzkit concept": true, "every concept": true },
@@ -2292,13 +2297,26 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
         currentNodeRef,
         endNodeRef
       };
-      const to = segment.relative
+      const separateEdge = segment.kind === "edge";
+      const localToOptions = resolveDynamicOptions(segment.options || {}, env);
+      const localKeys = resolveOptionKeys(withImplicitStyleOption(
+        separateEdge ? "every edge" : "every to", localToOptions, env.styles
+      ), env);
+      const combinedEdgeOptions = mergeOptionOrder({ ...effectivePathOptions }, localKeys);
+      const handler = selectToPath(combinedEdgeOptions);
+      // A loop replaces its target token before TikZ looks up a coordinate.
+      // In particular, () is not a coordinate at the picture origin.
+      const isLoop = handler.kind === "loop";
+      const routeOptions = isLoop
+        ? mergeOptionOrder({ ...combinedEdgeOptions }, resolveOptionKeys(loopPathOptions, env))
+        : combinedEdgeOptions;
+      const to = isLoop ? currentBase || current : segment.relative
         ? resolveRelativeCoordinate(segment.to, relativeBase || currentBase || current, env, diagnostics)
         : resolveCoordinate(segment.to, env, diagnostics);
       // A to route belongs to the current path; an edge draws a separate path.
       // Only absolute and ++ targets update the base for subsequent +/++.
       if (segment.kind === "to" && segment.relative !== "temporary") relativeBase = to;
-      const toNodeRef = segment.relative ? null : defaultPathNodeReference(segment.to, env);
+      const toNodeRef = isLoop ? currentNodeRef : segment.relative ? null : defaultPathNodeReference(segment.to, env);
       if (segment.nodes?.length) {
         for (const labelNode of segment.nodes) {
           pendingInlineNodes.push({
@@ -2307,11 +2325,9 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
           });
         }
       }
-      const localToOptions = resolveDynamicOptions(segment.options || {}, env);
-      const combinedEdgeOptions = { ...effectivePathOptions, ...localToOptions };
-      const customToPath = parseCustomToPathTemplate(combinedEdgeOptions["to path"], parsePathSegments);
+      const customToPath = parseCustomToPathTemplate(handler.template, parsePathSegments);
       if (!customToPath) {
-        pendingInlineNodes.push(...toPathInlineNodes(combinedEdgeOptions["to path"]));
+        pendingInlineNodes.push(...toPathInlineNodes(handler.template));
       }
       const circuitikz = appendCircuitikzToSegment({
         commands,
@@ -2345,15 +2361,17 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
       }
       // An edge runs its own \path[every edge,...]; a to contributes to
       // this path instead. Edge-local paint must not enable the parent.
-      const separateEdge = segment.kind === "edge";
       const edgeSlot = foreground.length;
       const addEdge = (route, splitClosed = false) => {
-        const edge = independentEdgeShape(route, effectivePathOptions, localToOptions, env, splitClosed);
+        const paint = isLoop ? mergeOptionOrder({ ...localToOptions }, { "every loop": true }) : localToOptions;
+        const edge = independentEdgeShape(route, effectivePathOptions, paint, env, splitClosed);
         shapes.push(edge);
         // Route construction may already have appended the edge's own labels.
         foreground.splice(edgeSlot, 0, edge);
       };
-      if (!separateEdge) {
+      // A loop inside "to" constructs geometry in a group; its local pen,
+      // arrows and shortening do not repaint the containing path.
+      if (!separateEdge && !isLoop) {
         const hints = edgeStyleHintsFromOptions(combinedEdgeOptions, env);
         if (!pathOptionsRequestDraw(combinedEdgeOptions) && (styleHints.stroke ?? pathStyle.stroke) === "none") delete hints.stroke;
         Object.assign(styleHints, hints);
@@ -2404,7 +2422,6 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
         pending = null;
         continue;
       }
-      const loopDirection = loopDirectionFromOptions(combinedEdgeOptions);
       const arcThrough = parseTikzExtArcThrough(combinedEdgeOptions);
       if (arcThrough) {
         styleHints.subtype = "tikz-ext-arc";
@@ -2428,35 +2445,11 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
         pending = null;
         continue;
       }
-      if (loopDirection && pointsAlmostEqual(currentBase || current, to)) {
-        const loop = buildSelfLoop(currentBase || current, currentNodeRef, loopDirection, combinedEdgeOptions, env);
-        if (segment.kind === "edge") {
-          // An edge is a separate stroked path, including when it loops back
-          // to its source. Combining loops loses all but the final arrow tip.
-          addEdge([moveToCommand(loop.start), ...loop.commands]);
-        } else {
-          if (shouldBreakAtNodeExit(currentNodeRef)) moveToNodeExit(commands, loop.start);
-          commands.push(...loop.commands);
-        }
-        flushInlinePathNodesAt(pendingInlineNodes, loop.labelPoint, foreground, env, pathStyle, null, effectivePathOptions);
-        lastSegment = { from: loop.start, to: loop.end };
-        pendingInlineNodes = [];
-        if (segment.kind === "edge") {
-          ({ current, currentLocal, currentBase, currentNodeRef, endNodeRef } = edgeOrigin);
-        } else {
-          current = loop.end;
-          currentBase = to;
-          currentNodeRef = toNodeRef;
-          endNodeRef = toNodeRef;
-        }
-        pending = null;
-        continue;
-      }
       const edgeFrom = currentBase || current;
       // Establish the chord first, then recrop curved endpoints along their
       // terminal tangents so arrow tips meet the correct node border.
       const straightClipped = clipNodeLineEndpoints(edgeFrom, currentNodeRef, to, toNodeRef, env);
-      const rawCurve = edgeCurveSpec(combinedEdgeOptions, straightClipped.from, straightClipped.to, env);
+      const rawCurve = edgeCurveSpec(routeOptions, straightClipped.from, straightClipped.to, env);
       const curve = rawCurve
         ? {
             ...rawCurve,
@@ -2503,11 +2496,11 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
         else if (shouldBreakAtNodeExit(currentNodeRef)) moveToNodeExit(commands, clipped.from);
         targetCommands.push(curveToCommand(c1, c2, clipped.to));
         lastSegment = { ...clipped, c1, c2 };
-        flushCubicInlineNodes(pendingInlineNodes, lastSegment, foreground, env, pathStyle, effectivePathOptions);
+        flushCubicInlineNodes(pendingInlineNodes, lastSegment, foreground, env, pathStyle, routeOptions);
       } else {
         if (segment.kind !== "edge" && shouldBreakAtNodeExit(currentNodeRef)) moveToNodeExit(commands, clipped.from);
         targetCommands.push(lineToCommand(clipped.to));
-        flushInlinePathNodes(pendingInlineNodes, clipped.from, clipped.to, foreground, env, pathStyle, effectivePathOptions);
+        flushInlinePathNodes(pendingInlineNodes, clipped.from, clipped.to, foreground, env, pathStyle, routeOptions);
         lastSegment = { from: clipped.from, to: clipped.to };
       }
       if (separateEdge) addEdge(targetCommands);
@@ -6797,21 +6790,13 @@ function flushOrthogonalInlinePathNodes(
   }
 }
 
-function flushInlinePathNodesAt(pendingInlineNodes, point, nodes, env, pathStyle = {}, pathSegment = null, pathOptions = {}) {
-  if (!pendingInlineNodes.length || !point) return;
-  for (const segment of pendingInlineNodes) {
-    addInlinePathNode(segment, segment.text, point, nodes, env, pathStyle, pathSegment, pathOptions);
-  }
-}
-
 function addInlinePathNode(segment, text, point, nodes, env, pathStyle = {}, pathSegment = null, pathOptions = {}, diagnostics = []) {
   if (segment.at) point = resolveCoordinate(segment.at, env, diagnostics);
   const rawOptions = resolveDynamicOptions(segment.options || {}, env);
   const localOptions = normalizeOptions("node", inlineNodeOptions(rawOptions, pathStyle, pathOptions), env).options;
-  const normalizedOptions = normalizeOptions("node", {
-    ...inlineNodeInheritedOptions(env, rawOptions, pathOptions),
-    ...inlineNodeOptions(rawOptions, pathStyle, pathOptions)
-  }, env);
+  const normalizedOptions = normalizeOptions("node", mergeOptionOrder(
+    inlineNodeInheritedOptions(env, rawOptions, pathOptions), inlineNodeOptions(rawOptions, pathStyle, pathOptions)
+  ), env);
   let expandedOptions = applyInlineBareFillCurrentColor(normalizedOptions.options, normalizedOptions.semantic, pathStyle, pathOptions);
   // tikz@@coordinate expands to an empty node with shape=coordinate before
   // the local keys. This shape has no ink or border, even with draw/minimum size.
@@ -6876,7 +6861,7 @@ function addInlinePathNodeWithOptions(segment, text, point, nodes, env, pathStyl
     rotation: recordRotation
   });
   const basePoint = positioningPoint || point;
-  const slopedPlacement = nodeEnv.positioningLoaded && slopedRotation !== null && !positioningPoint;
+  const slopedPlacement = slopedRotation !== null && !positioningPoint;
   const anchoredPoint = expandedOptions.anchor && !slopedPlacement
     ? resolveNodeAnchorPoint(basePoint, expandedOptions, text, nodeEnv, scaledSize)
     : null;
@@ -7023,52 +7008,27 @@ function resolveSlopedInlineNodePoint(point, options = {}, size, env, rotation, 
   // TikZ applies shifts in the node's local coordinate frame. For a sloped
   // label that frame follows the path, so a yshift moves normal to the line.
   const rotatedExplicitShift = rotateVector(explicitShift.x, explicitShift.y, rotation);
-  if (env.positioningLoaded && (directionEntries.length || options.anchor)) {
-    // positioning installs a single deferred shift. Apply the final shift
-    // and opposite anchor in the path tangent frame, not in page axes.
-    const [direction, value] = directionEntries.at(-1) || [];
-    const gap = direction ? positioningShift(direction, value, env) : { x: 0, y: 0 };
-    const local = rotateVector(gap.x * canvasLengthScale(env), gap.y * canvasLengthScale(env), rotation);
-    const anchor = !direction || explicitAnchorOverridesDirection(options, direction)
-      ? options.anchor : positioningSelfAnchor(direction);
-    const shift = explicitNodeAnchorShift({ ...options, anchor }, size, env, rotation, textAnchorOffsets, shapeData);
-    return roundPoint({
-      x: point.x + local.x + shift.x + rotatedExplicitShift.x,
-      y: point.y + local.y + shift.y + rotatedExplicitShift.y
-    });
+  const [direction, value] = directionEntries.at(-1) || [];
+  let gap = { x: 0, y: 0 };
+  if (direction && env.positioningLoaded) {
+    // positioning replaces a deferred shift; core directions accumulate.
+    const delta = positioningShift(direction, value, env);
+    gap = { x: delta.x * canvasLengthScale(env), y: delta.y * canvasLengthScale(env) };
+  } else {
+    for (const [name, raw] of directionEntries) {
+      const delta = coreDirectionShift(name, raw, 0, env);
+      gap.x += delta.x;
+      gap.y += delta.y;
+    }
   }
-  if (!directionEntries.length) {
-    const autoAnchorShift = isTruthyTikzOption(options.auto)
-      ? explicitNodeAnchorShift(
-          { ...options, anchor: autoInlineNodeUsesOppositeAnchor(options) ? "north" : "south" },
-          size,
-          env,
-          rotation
-        )
-      : { x: 0, y: 0 };
-    return roundPoint({
-      x: point.x + autoAnchorShift.x + rotatedExplicitShift.x,
-      y: point.y + autoAnchorShift.y + rotatedExplicitShift.y
-    });
-  }
-  let localX = 0;
-  let localY = 0;
-  for (const [direction, value] of directionEntries) {
-    const distance = value === true ? 0 : nodeDirectionDistance(value, 0, env);
-    if (direction.includes("right")) localX += distance;
-    if (direction.includes("left")) localX -= distance;
-    if (direction.includes("above")) localY += distance;
-    if (direction.includes("below")) localY -= distance;
-  }
-  const [anchorDirection] = directionEntries.at(-1);
-  const local = {
-    x: localX + (anchorDirection.includes("right") ? size.width / 2 : anchorDirection.includes("left") ? -size.width / 2 : 0),
-    y: localY + (anchorDirection.includes("above") ? size.height / 2 : anchorDirection.includes("below") ? -size.height / 2 : 0)
-  };
-  const rotated = rotateVector(local.x, local.y, rotation);
+  let anchor = options.anchor;
+  if (direction && !explicitAnchorOverridesDirection(options, direction)) anchor = positioningSelfAnchor(direction);
+  if (!anchor && isTruthyTikzOption(options.auto)) anchor = autoInlineNodeUsesOppositeAnchor(options) ? "north" : "south";
+  const shift = explicitNodeAnchorShift({ ...options, anchor }, size, env, rotation, textAnchorOffsets, shapeData);
+  const rotated = rotateVector(gap.x, gap.y, rotation);
   return roundPoint({
-    x: point.x + rotated.x + rotatedExplicitShift.x,
-    y: point.y + rotated.y + rotatedExplicitShift.y
+    x: point.x + rotated.x + shift.x + rotatedExplicitShift.x,
+    y: point.y + rotated.y + shift.y + rotatedExplicitShift.y
   });
 }
 
@@ -7079,10 +7039,9 @@ function isTruthyTikzOption(value) {
 }
 
 function inlineNodeOptions(options = {}, pathStyle = {}, pathOptions = {}) {
-  const merged = {
-    ...inlineNodePathPlacementOptions(pathOptions),
-    ...options
-  };
+  // A repeated direction is an assignment, not just a value: a label's
+  // [anchor=center,above] sets south even if the edge also supplied "above".
+  const merged = mergeOptionOrder(inlineNodePathPlacementOptions(pathOptions), options);
   if (hasExplicitTextColor(merged)) return merged;
   const inheritedText = inheritedInlinePathTextColor(pathStyle, pathOptions);
   if (!inheritedText) return merged;
@@ -7095,24 +7054,25 @@ function inlineNodeOptions(options = {}, pathStyle = {}, pathOptions = {}) {
 
 function inlineNodeResolvedOptions(options = {}, env, pathStyle = {}, pathOptions = {}) {
   const rawOptions = resolveDynamicOptions(options || {}, env);
-  return normalizeOptions("node", {
-    ...inlineNodeInheritedOptions(env, rawOptions, pathOptions),
-    ...inlineNodeOptions(rawOptions, pathStyle, pathOptions)
-  }, env).options;
+  return normalizeOptions("node", mergeOptionOrder(
+    inlineNodeInheritedOptions(env, rawOptions, pathOptions), inlineNodeOptions(rawOptions, pathStyle, pathOptions)
+  ), env).options;
 }
+
+const INLINE_PLACEMENT_KEYS = new Set([
+  "above", "below", "left", "right",
+  "above left", "above right", "below left", "below right",
+  "anchor", "auto", "swap", "sloped", "allow upside down",
+  "pos", "midway", "near start", "near end", "very near start", "very near end", "at start", "at end"
+]);
 
 function inlineNodePathPlacementOptions(pathOptions = {}) {
   const inherited = {};
   // tikz@normal@fig clears tikz@transform before reading node keys. The path
   // timer/coordinate has already applied path shifts; only node-local shifts
   // may translate that point again (tikz.code.tex, node transformations).
-  for (const key of [
-    "above", "below", "left", "right",
-    "above left", "above right", "below left", "below right",
-    "anchor", "auto", "swap", "sloped", "allow upside down",
-    "pos", "midway", "near start", "near end", "very near start", "very near end", "at start", "at end"
-  ]) {
-    if (Object.hasOwn(pathOptions, key)) inherited[key] = pathOptions[key];
+  for (const [key, value] of Object.entries(pathOptions)) {
+    if (INLINE_PLACEMENT_KEYS.has(key)) inherited[key] = value;
   }
   if (Object.hasOwn(pathOptions, EXPLICIT_PATH_NODE_FONT)) {
     inherited.font = pathOptions[EXPLICIT_PATH_NODE_FONT];
@@ -12194,55 +12154,6 @@ function hasLegacyLatexFill(tip) {
 function withLegacyLatexFill(tip, fill) {
   if (tip.kind === "sequence") return { ...tip, tips: tip.tips.map(t => withLegacyLatexFill(t, fill)) };
   return hasLegacyLatexFill(tip) ? { ...tip, fill } : tip;
-}
-
-function loopDirectionFromOptions(options = {}) {
-  for (const direction of ["above", "below", "left", "right"]) {
-    if (Object.hasOwn(options, `loop ${direction}`)) return direction;
-  }
-  if (Object.hasOwn(options, "loop")) return "above";
-  return null;
-}
-
-const PGF_LOOP_SPECS = {
-  above: { out: 105, in: 75 },
-  right: { out: 15, in: -15 },
-  left: { out: 195, in: 165 },
-  below: { out: 285, in: 255 }
-};
-
-function buildSelfLoop(point, nodeRef, direction, options, env) {
-  const node = nodeRef?.node || null;
-  const spec = PGF_LOOP_SPECS[direction] || PGF_LOOP_SPECS.above;
-  const out = parseAngleOption(options.out, spec.out, env);
-  const inAngle = parseAngleOption(options.in, spec.in, env);
-  const start = node ? nodeAnchorCoordinate(node, out) : roundPoint(point);
-  const end = node ? nodeAnchorCoordinate(node, inAngle) : roundPoint(point);
-  const looseness = parseLoosenessOption(options.looseness, 8, env);
-  const explicitDistance = explicitLoopDistance(options, env);
-  const minDistance = explicitDistance ?? parseLoopMinDistance(options["min distance"], env);
-  const distance = explicitDistance ?? Math.max(tikzCurveControlDistance(start, end) * looseness, minDistance);
-  const c1 = polarOffset(start, out, distance);
-  const c2 = polarOffset(end, inAngle, distance);
-  return {
-    start,
-    end,
-    labelPoint: cubicPointAt(start, c1, c2, end, 0.5),
-    commands: [{ type: "curveTo", x1: c1.x, y1: c1.y, x2: c2.x, y2: c2.y, x: end.x, y: end.y }]
-  };
-}
-
-function explicitLoopDistance(options, env) {
-  const raw = options.distance ?? options["min distance"];
-  if (raw === undefined || raw === null || raw === true || raw === "") return null;
-  const distance = parseDimension(raw, env.variables) * canvasLengthScale(env);
-  return Number.isFinite(distance) && distance >= 0 ? distance : null;
-}
-
-function parseLoopMinDistance(value, env) {
-  const raw = value === undefined || value === null || value === true || value === "" ? "5mm" : value;
-  const distance = parseDimension(raw, env.variables) * canvasLengthScale(env);
-  return Number.isFinite(distance) && distance >= 0 ? distance : parseDimension("5mm", env.variables) * canvasLengthScale(env);
 }
 
 function edgeCurveSpec(options = {}, from, to, env) {

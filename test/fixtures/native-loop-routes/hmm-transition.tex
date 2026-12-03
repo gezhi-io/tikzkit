@@ -1,0 +1,13 @@
+\documentclass[border=2pt]{standalone}
+\usepackage{units}
+\usepackage{tikz}
+\begin{document}
+\begin{tikzpicture}[scale=2.5]
+  \path[use as bounding box] (.6,-.45) rectangle (2.5,.85);
+  \node[draw,circle,fill=gray!10,minimum size=10pt,inner sep=0pt] (y) at (1,0) {$y$};
+  \node[draw,circle,fill=gray!10,minimum size=12mm,inner sep=0pt] (z) at (2,0) {$z$};
+  \path[thick,->,blue] (y) edge node[anchor=center,above,sloped,text=teal] {$\nicefrac{8}{10}$} (z);
+  \path[thick,->,orange] (y) edge[loop above, looseness=5] node[anchor=center,above,sloped,text=violet] {$\nicefrac{2}{10}$} (y);
+  \path[thick,->,red] (z) edge[loop above, looseness=5] node[anchor=center,above,sloped,text=magenta] {$1$} (z);
+\end{tikzpicture}
+\end{document}

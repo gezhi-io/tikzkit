@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "cases": [
+    {"id":"automata-empty","title":"Two empty-target automaton transitions","source":"automata-empty.tex","provenance":"Local PGF manual, pgfmanual-en-library-automata.tex:123-126. Retains both named-state transitions and explicit (). Fixed positions, separate ink, quarter/three-quarter labels and no path arrow expose every loop defaults."},
+    {"id":"hmm-transition","title":"Hidden Markov model: incoming transition and two returns","source":"hmm-transition.tex","provenance":"test/fixtures/examples/latex-examples/hidden-markov-model-abc-2.tex:9-22. Retains scale, y/z centres, all three y/z transitions and labels, sloped/above options and loop-above-before-looseness order. Emission tables replaced by state names; y retains the original 10pt minimum, z uses 12mm as a large-state control. Colours and page frame added."},
+    {"id":"target-order","title":"Same named target, reversed option order","source":"target-order.tex","provenance":"Control for tikzlibrarytopaths.code.tex:62-112,161,363-375: distance selects the ordinary curve; loop selects source-as-target and installs every loop. Same state radii and displacement in both rows; only routing option order changes."}
+  ]
+}

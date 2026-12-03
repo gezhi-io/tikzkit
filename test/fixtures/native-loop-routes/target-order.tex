@@ -1,0 +1,11 @@
+\documentclass[border=2pt]{standalone}
+\usepackage{tikz}
+\begin{document}
+\begin{tikzpicture}[every node/.style={draw,circle,minimum size=8mm,inner sep=0pt}]
+  \path[use as bounding box] (0,-1.2) rectangle (5,2.1);
+  \node (a) at (1.1,1.35) {A}; \node (b) at (3.5,1.35) {B};
+  \node (c) at (1.1,-.45) {C}; \node (d) at (3.5,-.45) {D};
+  \path[thick,red]  (a) edge[distance=5mm,loop right] (b);
+  \path[thick,blue] (c) edge[loop right,distance=5mm] (d);
+\end{tikzpicture}
+\end{document}

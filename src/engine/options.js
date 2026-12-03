@@ -270,8 +270,12 @@ function readBalancedGroup(text, start = 0) {
   return null;
 }
 
+export function resolveOptionKeys(rawOptions, env) {
+  return substituteDynamicOptionValues(expandStyleOptions(rawOptions, env), env.variables || {});
+}
+
 export function normalizeOptions(command, rawOptions, env) {
-  const expanded = substituteDynamicOptionValues(expandStyleOptions(rawOptions, env), env.variables || {});
+  const expanded = resolveOptionKeys(rawOptions, env);
   // Named styles can insert hooks between two writes to the same key. Only
   // now, after every style has expanded in source order, are they one list.
   if (Object.hasOwn(expanded, "execute at end picture")) {

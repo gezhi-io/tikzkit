@@ -109,3 +109,44 @@ test("each self-loop edge in one path owns its own arrow paint", () => {
   }
   assert.equal((result.svg.match(/class="tikz-arrow-tip /g) || []).length, 2);
 });
+
+test("a named loop style ignores the nominal target only while its to path is selected", () => {
+  const diagram = (keys, target) => tikzToSvg(String.raw`\begin{tikzpicture}[retry/.style={loop right}]
+    \node[circle,draw] (q) at (2,1) {q};
+    \path (q) edge[${keys}] coordinate[pos=.25] (mark) (${target});
+  \end{tikzpicture}`);
+  const empty = diagram("retry", "");
+  const unused = diagram("retry", "unused");
+  assert.deepEqual(empty.diagnostics, []);
+  assert.deepEqual(unused.diagnostics, []);
+  assert.equal(empty.svg, unused.svg);
+  const redirected = diagram("retry,looseness=2", "5,1");
+  assert.deepEqual(redirected.diagnostics, []);
+  const last = redirected.ir.items.find(i => i.subtype === "edge").commands.at(-1);
+  assert.equal(last.type, "curveTo");
+  assert.deepEqual([last.x, last.y], [5, 1]);
+  for (const [key, type] of [["line to", "lineTo"], ["move to", "moveTo"], ["curve to", "curveTo"]]) {
+    const result = diagram(`retry,${key}`, "5,1");
+    assert.deepEqual(result.diagnostics, []);
+    const edge = result.ir.items.find(i => i.subtype === "edge");
+    const end = edge.commands.at(-1);
+    assert.deepEqual([end.type, end.x, end.y], [type, 5, 1]);
+    assert.ok(!edge.style.markerEnd);
+  }
+});
+
+test("edge placement precedes the label's own ordered anchor and direction", () => {
+  function centre(keys) {
+    const rendered = tikzToSvg(String.raw`\begin{tikzpicture}
+      \node[draw,circle,minimum size=1cm] (q) at (2,1) {};
+      \path (q) edge[loop above,looseness=5] node[${keys}] (label) {1} (q);
+      \draw (label.center) -- ++(0,.1);
+    \end{tikzpicture}`);
+    assert.deepEqual(rendered.diagnostics, []);
+    return rendered.ir.items.filter(item => item.type === "path").at(-1).commands[0];
+  }
+  const aligned = centre("anchor=center,above,sloped");
+  const centred = centre("above,anchor=center,sloped");
+  assert.deepEqual(aligned, centre("above,sloped"));
+  assert.ok(aligned.y > centred.y + .15, `expected separate label centres: ${aligned.y} vs ${centred.y}`);
+});
