@@ -1,0 +1,30 @@
+\documentclass{article}
+\usepackage{circuitikz}
+\makeatletter
+\newwrite\ant@out
+\immediate\openout\ant@out=antennas.trace
+\def\ant@log#1{\immediate\write\ant@out{#1}}
+% Replay a copy of the native soft path to a trace before PGF consumes it.
+\def\ant@use#1{%
+  \begingroup
+    \ant@log{PATH #1|\the\pgflinewidth}%
+    \pgfsyssoftpath@getcurrentpath\ant@path
+    \def\pgfsys@moveto##1##2{\ant@log{M ##1 ##2}}%
+    \def\pgfsys@lineto##1##2{\ant@log{L ##1 ##2}}%
+    \def\pgfsys@curveto##1##2##3##4##5##6{\ant@log{C ##1 ##2 ##3 ##4 ##5 ##6}}%
+    \def\pgfsys@closepath{\ant@log{Z}}%
+    \ant@path
+  \endgroup
+  \ant@nativeuse{#1}}
+\def\ctikz@hook@start@draw@class@RF{%
+  \ctikz@hook@start@draw@default
+  \let\ant@nativeuse\pgfusepath\let\pgfusepath\ant@use}
+\def\AntennaCase#1{\ant@log{CASE #1}}
+\def\AntennaSurvey#1{%
+  \ant@log{BOX \the\pgf@picminx\space\the\pgf@picminy\space\the\pgf@picmaxx\space\the\pgf@picmaxy}%
+  \begingroup\pgftransformreset
+    \foreach \a in {#1}{%
+      \pgf@process{\pgfpointanchor{A}{\a}}%
+      \ant@log{A \a|\the\pgf@x\space\the\pgf@y}}%
+  \endgroup}
+\makeatother

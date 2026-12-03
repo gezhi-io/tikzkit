@@ -11,6 +11,7 @@ const keys = new Set(["bipoles/length", "bipoles/thickness", "bipoles/border mar
   "bipoles/fix tunable direction", "tunable start arrow", "tunable end arrow", "bipoles/thermistor/main",
   "label distance", "label/align",
   "grounds/scale", "grounds/thickness", "grounds/fill", "monopoles/ground/width",
+  "RF/scale", "RF/thickness", "RF/fill", "monopoles/dinantenna/width", "monopoles/dinantenna/height",
   "power supplies/scale", "power supplies/thickness", "monopoles/vcc/width", "monopoles/vcc/arrow", "monopoles/vee/arrow",
   "monopoles/ground/connectionthickness", "monopoles/ground/thickness", "monopoles/rground/thickness", "monopoles/tground/thickness",
   "nodes width", "open poles fill", "poles/open fill opacity", "poles/full fill opacity", "color",
@@ -19,6 +20,7 @@ const keys = new Set(["bipoles/length", "bipoles/thickness", "bipoles/border mar
 const sourceKey = /^bipoles\/(?:vsource|dcvsource|vsourcesin|vsourcesquare|vsourcetri)\/(?:width|height|voltage\/(?:bump a|additional shift|european label distance|straight label distance))$/;
 const potentiometerKey = /^bipoles\/(?:generic )?potentiometer\/(?:width|height|height 2|wiper pos)$/;
 const diagonalResistorKey = /^bipoles\/(?:vresistor|tgeneric|resistivesens|thermistor)\/(?:width|height)$/;
+const antennaKey = /^monopoles\/(?:antenna|bareantenna|[rt]xantenna)\/(?:width|label\/[xy]anchor)$/;
 
 export function withCircuitikzKeys(state, options) {
   let result = state;
@@ -36,6 +38,7 @@ export function withCircuitikzKeys(state, options) {
     }
     let key = raw.replace(/^(?:\/tikz\/)?circuitikz\//, "");
     let stored = value;
+    if (key === "color" && (stored === true || stored === "")) continue;
     if (key.endsWith("/.initial") && sourceKey.test(key.slice(0, -9))) key = key.slice(0, -9);
     if (key === "capacitors/width") key = "bipoles/capacitor/width";
     if (key === "capacitors/height") key = "bipoles/capacitor/height";
@@ -66,7 +69,7 @@ export function withCircuitikzKeys(state, options) {
                (key === "voltage" && ["straight", "european", "curved"].includes(value))) {
       stored = key === "straight voltages" || value === "straight" ? "straight" : "european";
       key = "voltage/generator label mode";
-    } else if (!keys.has(key) && !sourceKey.test(key) && !potentiometerKey.test(key) && !diagonalResistorKey.test(key)) continue;
+    } else if (!keys.has(key) && !sourceKey.test(key) && !potentiometerKey.test(key) && !diagonalResistorKey.test(key) && !antennaKey.test(key)) continue;
     if (result === state) result = { ...state };
     result[key] = stored;
   }

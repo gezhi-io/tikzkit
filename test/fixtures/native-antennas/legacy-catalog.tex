@@ -1,0 +1,13 @@
+\documentclass[border=2pt]{standalone}
+\usepackage{circuitikz}
+\begin{document}
+\begin{circuitikz}
+  \path[use as bounding box] (-.8,-.7) rectangle (8.6,3);
+  \draw (0,-.4) -- (0,0) node[antenna,red,text=magenta] (A) {$A$};
+  \draw (1.5,-.4) -- (1.5,0) node[txantenna,blue,text=magenta] (T) {$T$};
+  \draw (5.4,-.4) -- (5.4,0) node[rxantenna,violet,text=magenta] (R) {$R$};
+  \fill[teal] (A.east) circle[radius=.32mm];
+  \fill[teal] (T.north) circle[radius=.32mm];
+  \fill[teal] (R.south) circle[radius=.32mm];
+\end{circuitikz}
+\end{document}

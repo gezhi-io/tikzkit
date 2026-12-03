@@ -1,6 +1,5 @@
-import { normalizeColor } from "../../engine/colors.js";
 import { closePathCommand, createPathBuilder, lineToCommand, moveToCommand } from "../../engine/pathBuilder.js";
-import { circuitikzMonopoleKind, isSupplyKind, monopolePen, monopoleSettings, monopoleStep, scaleCm } from "./monopoles.js";
+import { circuitikzMonopoleKind, monopoleBodyFill, monopolePen, monopoleSettings, monopoleStep, scaleCm } from "./monopoles.js";
 
 // pgfcircmonopoles.tex: the saved southeast anchor, in units of step.
 // These are not ink bounds: cground's teeth extend below its south anchor.
@@ -24,7 +23,7 @@ function groundCircle(y, r, closed) {
 
 export function circuitikzGroundKind(options = {}) {
   const kind = circuitikzMonopoleKind(options);
-  return isSupplyKind(kind) ? null : kind;
+  return Object.hasOwn(extents, kind) ? kind : null;
 }
 
 export function circuitikzGroundGeometry(kind, options = {}, env = {}) {
@@ -55,19 +54,12 @@ export function circuitikzGroundLocalAnchor(name, geometry) {
   }
 }
 
-const ink = v => typeof v === "string" && v && v !== "none" ? normalizeColor(v) : undefined;
-
 export function circuitikzGroundParts(kind, geometry, options = {}, env = {}, style = {}) {
   if (!geometry || !Object.hasOwn(extents, kind)) return [];
-  const { keys, number, fill: classFill } = monopoleSettings("grounds", options, env);
+  const settings = monopoleSettings("grounds", options, env);
+  const { number } = settings;
   const { base, lineWidth, resolvePen } = monopolePen(options, env, style);
-  // draworfill reselects the TikZ ink (including "."), then falls back to the
-  // class register. Neither a bare fill action nor backend ink alone fills it.
-  const currentInk = () => resolvePen().semantic["tikzkit current color"] ?? env.texCurrentColor ?? ink(style.fillInk) ?? "black";
-  const bareFill = options.fill === true || options.fill === "" || options["tikzkit bare fill"];
-  const fill = (keys.tikzFillInk === "." ? currentInk() : ink(keys.tikzFillInk)) ??
-    (!bareFill && options.fill !== "none" ? ink(style.fill) : undefined) ??
-    (keys["grounds/fill"] === "." ? currentInk() : classFill);
+  const fill = monopoleBodyFill(options, env, style, settings, resolvePen);
   const legacy = kind === "sground" ? "bipoles" : kind === "rground" ? "monopoles/rground" :
     ["tground", "eground", "eground2"].includes(kind) ? "monopoles/tground" : "monopoles/ground";
   const bodyPen = number("grounds/thickness", number(legacy + "/thickness", legacy === "monopoles/tground" ? 3 : 2));

@@ -1,0 +1,19 @@
+\documentclass[border=2pt]{standalone}
+\usepackage{circuitikz}
+\begin{document}
+\begin{circuitikz}
+  \path[use as bounding box] (-1.7,-1.1) rectangle (10.6,1.6);
+  \node[bareTXantenna,red,text=magenta] (T) at (0,0) {$Tx$};
+  \node[bareRXantenna,blue,text=magenta] (R) at (6,0) {$Rx$};
+  \node[dinantenna,violet,text=magenta] (D) at (9,0) {$A$};
+  \draw (T.center) -- ++(0,-.65);
+  \draw (R.bottom) -- ++(0,-.65);
+  \draw (D.south) -- ++(0,-.65);
+  \fill[orange] (T.waves) circle[radius=.32mm];
+  \fill[orange] (R.waves) circle[radius=.32mm];
+  \fill[teal] (T.top) circle[radius=.32mm];
+  \fill[teal] (R.left) circle[radius=.32mm];
+  \fill[teal] (D.right) circle[radius=.32mm];
+  \fill[teal] (D.bottom) circle[radius=.32mm];
+\end{circuitikz}
+\end{document}

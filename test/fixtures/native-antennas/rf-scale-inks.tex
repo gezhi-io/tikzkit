@@ -1,0 +1,18 @@
+\documentclass[border=2pt]{standalone}
+\usepackage{circuitikz}
+\begin{document}
+\begin{circuitikz}
+  \path[use as bounding box] (-1,-1.4) rectangle (7.2,2.2);
+  \begin{scope}
+    \ctikzset{RF/scale=1.25,monopoles/bareantenna/width=.30,bipoles/thickness=2.4}
+    \draw[line width=.6pt] (0,-.6) -- (0,0)
+      node[bareTXantenna,red,fill=orange] (T) {};
+  \end{scope}
+  \begin{scope}
+    \ctikzset{RF/scale=1.5,monopoles/dinantenna/width=.24,monopoles/dinantenna/height=.7}
+    \node[shape=dinantenna,blue] (D) at (4,0) {};
+    \draw[teal] (D.bottom) -- ++(0,-.6);
+  \end{scope}
+  \node[bareantenna,violet] (B) at (6,0) {};
+\end{circuitikz}
+\end{document}

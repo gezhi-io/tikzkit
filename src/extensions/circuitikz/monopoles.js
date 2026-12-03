@@ -1,4 +1,5 @@
-import { substituteVariables } from "../../engine/math.js";
+import { normalizeColor } from "../../engine/colors.js";
+import { evaluateMath, substituteVariables } from "../../engine/math.js";
 import { normalizeOptions } from "../../engine/options.js";
 import { pgfFixedMultiply } from "../../engine/pgf-fixed-math.js";
 import { literalRegisterLengthCm } from "../../engine/units.js";
@@ -7,8 +8,10 @@ import { fixedBipoleClass, withCircuitikzKeys } from "./settings.js";
 const pt = 2.54 / 72.27;
 export const scaleCm = (cm, factor) => pgfFixedMultiply(cm / pt, factor) * pt || 0;
 
+export const bareAntennaKinds = new Set(["bareantenna", "dinantenna", "bareTXantenna", "bareRXantenna"]);
+export const legacyAntennaKinds = new Set(["antenna", "txantenna", "rxantenna"]);
 const shapes = new Set(["ground", "tlground", "rground", "tground", "sground", "nground",
-  "pground", "cground", "eground", "eground2", "vcc", "vee"]);
+  "pground", "cground", "eground", "eground2", "vcc", "vee", ...bareAntennaKinds, ...legacyAntennaKinds]);
 export const isSupplyKind = kind => kind === "vcc" || kind === "vee";
 
 // vdd/vss are TikZ styles, not additional PGF shape declarations. Respect
@@ -29,7 +32,16 @@ export function circuitikzMonopoleKind(options = {}) {
 
 export function monopoleSettings(name, options, env) {
   const keys = withCircuitikzKeys(env.circuitikz ?? {}, options);
-  return { keys, ...fixedBipoleClass(name, keys, env.variables) };
+  // A label offset, unlike component dimensions or pen factors, may be negative.
+  const factor = (key, fallback) => {
+    if (keys[key] == null || keys[key] === true) return fallback;
+    const n = evaluateMath(String(keys[key]), env.variables);
+    return Number.isFinite(n) ? n : fallback;
+  };
+  const componentColor = keys.color === "."
+    ? normalizeOptions("draw", options, { ...env, styles: env.styles ?? {} }).semantic["tikzkit current color"] ?? env.texCurrentColor ?? "black"
+    : ink(keys.color);
+  return { name, keys, factor, componentColor, ...fixedBipoleClass(name, keys, env.variables) };
 }
 
 export function monopoleStep(name, settings, widthKey, defaultWidth, variables) {
@@ -59,4 +71,20 @@ export function monopolePen(options, env, style) {
     if (pen[key] != null) base[key] = pen[key];
   }
   return { base, lineWidth: pen.lineWidth, resolvePen };
+}
+
+const ink = value => typeof value === "string" && value && value !== "none" ? normalizeColor(value) : undefined;
+
+// Only apply this at native pgf@circ@setcolor sites: for example, legacy
+// antennas switch the triangle color but preserve the incoming pen on wires.
+export const monopoleComponentStroke = (settings, fallback) => settings.componentColor ?? fallback;
+
+// pgf@circ@draworfill selects explicit TikZ ink before the component class
+// fill. A bare fill action does not by itself change the stored fill color.
+export function monopoleBodyFill(options, env, style, settings, resolvePen) {
+  const current = () => resolvePen().semantic["tikzkit current color"] ?? env.texCurrentColor ?? ink(style.fillInk) ?? "black";
+  const bareFill = options.fill === true || options.fill === "" || options["tikzkit bare fill"];
+  return (settings.keys.tikzFillInk === "." ? current() : ink(settings.keys.tikzFillInk)) ??
+    (!bareFill && options.fill !== "none" ? ink(style.fill) : undefined) ??
+    (settings.keys[settings.name + "/fill"] === "." ? current() : settings.fill);
 }

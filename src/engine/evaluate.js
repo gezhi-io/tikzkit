@@ -6,10 +6,8 @@ import { layoutNativeText, layoutNativeTextRun, nativeTypewriterFont } from "../
 import { expandTheNumexpr } from "../tex/etexArithmetic.js";
 import { TUBE_DEFAULTS, tubeGeometry } from "../extensions/circuitikz/tubes.js";
 import { fixedCapacitorItems, fixedCapacitorSettings } from "../extensions/circuitikz/capacitors.js";
-import { circuitikzGroundGeometry, circuitikzGroundLocalAnchor,
-  circuitikzGroundParts } from "../extensions/circuitikz/grounds.js";
-import { circuitikzMonopoleKind, isSupplyKind } from "../extensions/circuitikz/monopoles.js";
-import { circuitikzSupplyGeometry, circuitikzSupplyLocalAnchor, circuitikzSupplyParts } from "../extensions/circuitikz/powerSupplies.js";
+import { circuitikzMonopoleKind } from "../extensions/circuitikz/monopoles.js";
+import { isMonopoleShape, monopoleModel, monopolePaintItems } from "../extensions/circuitikz/monopoleNodes.js";
 import { fixedResistorItem, fixedResistorSettings } from "../extensions/circuitikz/resistors.js";
 import { resistorModifierSpec, resistorWithModifier } from "../extensions/circuitikz/resistorModifiers.js";
 import { roundTerminalSettings } from "../extensions/circuitikz/roundTerminals.js";
@@ -1917,7 +1915,7 @@ function interpretPathStatement(statement, env, ir, diagnostics) {
         entry.options = { ...(entry.options || {}), [key]: pathOptions[key] };
       }
     }
-    addNodeItems(entry, ir, pathEnv);
+    addNodeItems(entry, ir, clip ? { ...pathEnv, scopeClips: env.scopeClips, pictureBoundsDisabled: true } : pathEnv);
   }
   if (clip) applyScopeClips(ir.items, afterContour, env.scopeClips);
   applyCanvasTransformBounds(ir, firstItemIndex, pathEnv.canvasTrackingDisabled);
@@ -3651,7 +3649,6 @@ function circuitikzOpAmpSize(env = {}) {
 
 const MONOPOLE_NODE_FRAME = Symbol("monopole node frame");
 const MONOPOLE_INLINE_PEN = Symbol("monopole inline pen");
-const isMonopoleShape = shape => shape === "ground" || shape === "circuitikzSupply";
 
 function circuitikzMonopoleFrame(kind, options, env, localOptions = options, slope = null, text = "") {
   const parent = tikzBoolean(options["transform shape"]) ? env.transform : identityTransform();
@@ -3660,11 +3657,9 @@ function circuitikzMonopoleFrame(kind, options, env, localOptions = options, slo
   const tilted = tilt ? multiplyTransforms(coordinateLocalTransform({ rotate: tilt }, env), local) : local;
   const { a, b, c, d } = multiplyTransforms(env.canvasTransform || identityTransform(), tilted);
   const matrix = affineTransform(a, b, c, d);
-  if (isSupplyKind(kind)) {
-    const box = measureMonopoleText(text, options, env);
-    return { supplyKind: kind, supplyTransform: matrix, supplyGeometry: circuitikzSupplyGeometry(kind, options, env, box) };
-  }
-  return { groundKind: kind, groundGeometry: circuitikzGroundGeometry(kind, options, env), groundTransform: matrix };
+  const model = monopoleModel(kind);
+  const box = model.shape === "ground" ? undefined : measureMonopoleText(text, options, env);
+  return { monopoleTransform: matrix, monopoleGeometry: model.geometry(kind, options, env, box) };
 }
 
 function saveCircuitikzMonopoleFrame(options, rawOptions, env, text, slope) {
@@ -3679,7 +3674,7 @@ function saveCircuitikzMonopoleFrame(options, rawOptions, env, text, slope) {
 
 function circuitikzMonopoleSize(kind, options, env) {
   const frame = options[MONOPOLE_NODE_FRAME] || circuitikzMonopoleFrame(kind, options, env);
-  const g = frame.groundGeometry ?? frame.supplyGeometry, m = frame.groundTransform ?? frame.supplyTransform;
+  const { monopoleGeometry: g, monopoleTransform: m } = frame;
   // The shared node layout scales these local-axis lengths by canvasScale.
   const canvas = canvasLengthScale(env);
   return { width: g.width * Math.hypot(m.a, m.b) / canvas, height: g.height * Math.hypot(m.c, m.d) / canvas };
@@ -5871,12 +5866,10 @@ function circuitikzMosfetNodeArrows(options = {}, env = {}) {
   return String(env.circuitikz?.["tripoles/mos style"] || "").trim() === "arrows";
 }
 
-const monopoleAnchorNames = ["center", "north", "north east", "east", "south east", "south", "south west",
-  "west", "north west", "left", "right", "text"];
-
 function forgetCircuitikzMonopole(name, env) {
-  if (!isMonopoleShape(env.nodes?.[name]?.shape)) return;
-  for (const anchor of monopoleAnchorNames) delete env.coordinates[`${name}.${anchor}`];
+  const g = env.nodes?.[name]?.shapeData?.monopoleGeometry;
+  if (!g) return;
+  for (const anchor of monopoleModel(g.kind).anchors) delete env.coordinates[`${name}.${anchor}`];
   delete env.nodes[name];
 }
 
@@ -5884,7 +5877,6 @@ function materializeCircuitikzNodeAnchors(name, env) {
   const node = env.nodes?.[name];
   if (!node) return;
   const anchorsByShape = {
-    ground: monopoleAnchorNames, circuitikzSupply: monopoleAnchorNames,
     circuitikzMosfet: ["G", "gate", "D", "drain", "S", "source"],
     circuitikzQuadpole: [
       "A1",
@@ -5904,7 +5896,8 @@ function materializeCircuitikzNodeAnchors(name, env) {
     circuitikzInductor: ["midtap", "core west", "core east"],
     circuitikzVariableCapacitor: ["wiper", "W", "tip"]
   };
-  const anchors = node.shapeData?.tubeKind
+  const g = node.shapeData?.monopoleGeometry;
+  const anchors = g ? monopoleModel(g.kind).anchors : node.shapeData?.tubeKind
     ? Object.keys(tubeGeometry(node, node.shapeData.tubeKind, node.shapeData.tubeSettings).anchors)
     : anchorsByShape[node.shape] || [];
   for (const anchor of anchors) {
@@ -6033,7 +6026,7 @@ function circuitikzTerminalItem(terminal, pathStyle = {}, env = {}, keys = env.c
 }
 
 function monopolePagePoint(origin, frame, local) {
-  const offset = applyTransformVector(local, frame.groundTransform ?? frame.supplyTransform);
+  const offset = applyTransformVector(local, frame.monopoleTransform);
   return roundPoint({ x: origin.x + offset.x, y: origin.y + offset.y });
 }
 
@@ -6052,7 +6045,7 @@ function measureMonopoleText(text, options, env) {
 }
 
 function monopoleTextPoint(origin, frame, text, options, env) {
-  if (frame.supplyGeometry) return monopolePagePoint(origin, frame, frame.supplyGeometry.textCenter);
+  if (frame.monopoleGeometry.textCenter) return monopolePagePoint(origin, frame, frame.monopoleGeometry.textCenter);
   // A ground's text anchor is the terminal at the left baseline, whereas
   // the scene text primitive is positioned by the centre of the box.
   const box = measureMonopoleText(text, options, env);
@@ -10308,7 +10301,7 @@ function addNodeItemsWithFont(node, ir, env) {
     fontVariant: resolveInheritedFontVariant(node.options?.font, nodeEnv.pictureOptions?.font),
     fontWeight: resolveInheritedFontWeight(node.options?.font, nodeEnv.pictureOptions?.font)
   };
-  const textFrame = shapeData.supplyTransform;
+  const textFrame = shapeData.monopoleGeometry?.textCenter ? shapeData.monopoleTransform : null;
   if (textFrame) {
     // PGF ships the original TeX box under the shape's matrix. Keep the
     // optical font size intact even for a reflection or non-uniform scale.
@@ -10347,18 +10340,16 @@ function addNodeItemsWithFont(node, ir, env) {
     );
   }
   if (monopole) {
-    const g = shapeData.supplyGeometry;
-    const parts = g ? circuitikzSupplyParts(g, node.options, nodeEnv, style, shapeData.supplyTransform, canvasLengthScale(paintEnv))
-      : circuitikzGroundParts(shapeData.groundKind, shapeData.groundGeometry, node.options, nodeEnv, style);
-    for (const part of parts) ir.items.push({ ...part,
-      commands: mapPathCoordinates(part.commands, p => monopolePagePoint(point, shapeData, p)) });
-    if (g && !overlay) {
+    const g = shapeData.monopoleGeometry;
+    ir.items.push(...monopolePaintItems(g, node.options, nodeEnv, style, shapeData.monopoleTransform,
+      canvasLengthScale(paintEnv), commands => mapPathCoordinates(commands, p => monopolePagePoint(point, shapeData, p))));
+    if (g.surveyY !== undefined && !overlay) {
       // pgfmultipartnode evaluates saved anchors before translating by the
       // placement anchor. The two bookkeeping movetos use that earlier origin.
       const direction = nodeDirectionEntries(node.options, nodeEnv.positioningLoaded).at(-1)?.[0];
       const anchor = direction && !explicitAnchorOverridesDirection(node.options, direction)
         ? positioningSelfAnchor(direction) : node.options.anchor;
-      const origin = monopolePagePoint(point, shapeData, circuitikzSupplyLocalAnchor(anchor, g) ?? { x: 0, y: 0 });
+      const origin = monopolePagePoint(point, shapeData, monopoleModel(g.kind).anchor(anchor, g) ?? { x: 0, y: 0 });
       const survey = [-g.surveyHalfWidth, g.surveyHalfWidth].map(x => {
         const p = monopolePagePoint(origin, shapeData, { x, y: g.surveyY });
         return moveToCommand(p.x, p.y);
@@ -12455,7 +12446,7 @@ function nodeShape(options = {}) {
   const quadpoleKind = circuitikzQuadpoleKind(options);
   if (options["op amp"] || shape === "op amp" || shape === "opamp") return "opAmp";
   const mono = circuitikzMonopoleKind(options);
-  if (mono) return isSupplyKind(mono) ? "circuitikzSupply" : "ground";
+  if (mono) return monopoleModel(mono).shape;
   if (circuitikzMosfetNodeKind(options)) return "circuitikzMosfet";
   if (circuitikzTransistorKind(options)) return "circuitikzTransistor";
   if (tubeKind) return circuitikzTubeShape(tubeKind);
@@ -18106,7 +18097,7 @@ function nodeAnchorCoordinate(node, anchorRaw, env) {
 }
 
 function transformedNodeAnchorVector(local, shapeData, rotation) {
-  const m = shapeData?.groundTransform ?? shapeData?.supplyTransform;
+  const m = shapeData?.monopoleTransform;
   return m ? applyTransformVector(local, m) : rotateVector(local.x, local.y, rotation);
 }
 
@@ -18115,8 +18106,8 @@ function customNodeLocalAnchor(shape, anchorRaw, size) {
   const anchor = rawAnchor.replace(/-/g, " ");
   const halfWidth = (Number(size.width) || 0) / 2;
   const halfHeight = (Number(size.height) || 0) / 2;
-  if (shape === "ground") return circuitikzGroundLocalAnchor(anchor === "text" ? "center" : anchor, size.shapeData.groundGeometry);
-  if (shape === "circuitikzSupply") return circuitikzSupplyLocalAnchor(anchor, size.shapeData.supplyGeometry);
+  const mono = size.shapeData?.monopoleGeometry;
+  if (mono) return monopoleModel(mono.kind).anchor(anchor, mono);
   if (shape === "circuitikzInductor") {
     const inductorAnchor = circuitikzInductorLocalAnchor(anchor, size);
     if (inductorAnchor) return inductorAnchor;

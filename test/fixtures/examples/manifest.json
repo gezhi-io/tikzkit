@@ -9217,6 +9217,33 @@
       "externalSource": "doc/latex/circuitikz/circuitikzmanual.tex:2162-2171",
       "semanticOwner": "src/extensions/circuitikz/grounds.js:circuitikzGroundGeometry/circuitikzGroundLocalAnchor",
       "features": ["pground", "cground", "rotated ground nodes", "saved compass anchors"]
+    },
+    {
+      "id": "circuitikz-antenna-bare-nodes",
+      "title": "Bare, DIN, transmitting and receiving antennas",
+      "source": "../native-antennas/bare-catalog.tex",
+      "sourceCorpus": "Adapted from the TeX Live Circuitikz manual",
+      "externalSource": "doc/latex/circuitikz/circuitikzmanual.tex:5812-5820",
+      "semanticOwner": "src/extensions/circuitikz/bareAntennas.js",
+      "features": ["bareantenna", "dinantenna", "bareTXantenna", "bareRXantenna", "clipped radio waves"]
+    },
+    {
+      "id": "circuitikz-antenna-legacy-nodes",
+      "title": "Legacy antenna feeds, waves and anchors",
+      "source": "../native-antennas/legacy-catalog.tex",
+      "sourceCorpus": "Adapted from the TeX Live Circuitikz manual",
+      "externalSource": "doc/latex/circuitikz/circuitikzmanual.tex:5828-5830",
+      "semanticOwner": "src/extensions/circuitikz/legacyAntennas.js",
+      "features": ["antenna", "txantenna", "rxantenna", "wire contacts", "named anchors"]
+    },
+    {
+      "id": "circuitikz-antenna-receiver",
+      "title": "DIN receiver wiring and an SWR antenna feed",
+      "source": "../native-antennas/rf-manual.tex",
+      "sourceCorpus": "Adapted from the TeX Live Circuitikz manual",
+      "externalSource": "doc/latex/circuitikz/circuitikzmanual.tex:4478-4495,5838-5855",
+      "semanticOwner": "src/extensions/circuitikz/monopoleNodes.js",
+      "features": ["dinantenna", "antenna", "named wire contacts", "inline node"]
     }
   ]
 }

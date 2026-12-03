@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "cases": [
+    {"id":"bare-catalog","title":"Bare, DIN, bare TX and bare RX","source":"../bare-catalog.tex","provenance":"TeX Live 2025 circuitikzmanual.tex:5812-5820; pgfcircmonopoles.tex:534-577,683-866. Four declared node names, two six-circle fans, separate colored shapes at named wire contacts."},
+    {"id":"legacy-catalog","title":"Three legacy antennas with tails","source":"../legacy-catalog.tex","provenance":"circuitikzmanual.tex:5828-5830; pgfcircmonopoles.tex:1124-1317. Three native shapes, horizontal lead only on TX/RX, vertical shafts, five distinct arcs, legacy labels and offset geographical anchors."},
+    {"id":"rf-manual","title":"RF receiver wiring and SWR output feed","source":"../rf-manual.tex","provenance":"Adapted from the active Prof. Dr. Matthias Jung examples, circuitikzmanual.tex:4478-4495 and 5838-5855. Keeps both DIN positions, south lead, named |- TV connection and swr.east antenna branch. Simple receiver/SWR blocks replace ancillary shapes; writes MHz in TeX math, omits harmonics and standalone waves. The replay also compiles both original installed manual examples unchanged as separate exhibits."},
+    {"id":"anchor-labels","title":"Directional text and named antenna anchors","source":"../anchor-labels.tex","provenance":"circuitikzmanual.tex:5812-5820 and pgfcircmonopoles.tex:685-865. Uses the manual's A/Tx/Rx labels. Colored dots witness the real .waves, .top, .left, .right, .bottom and .center anchors independently of symbol and label paint."},
+    {"id":"rf-scale-inks","title":"RF scale, monopole sizing, fill and stroke inks","source":"../rf-scale-inks.tex","provenance":"pgfcircmonopoles.tex:37-50,536-577,723-772. Source keys control RF length, shared bare width, distinct DIN width/height and bipole body thickness. A colored fill exists on the bare body, not inside the DIN strokes or the emitted fan."},
+    {"id":"natural-tx","title":"Natural bare TX page and visible ink","source":"../natural-tx.tex","provenance":"Unframed source: one short feed and a bareTXantenna. Compares native standalone border, unpainted clip-triangle survey, ink box and source contact independently."},
+    {"id":"natural-rx","title":"Natural bare RX page and visible ink","source":"../natural-rx.tex","provenance":"Unframed source: same short feed, bareRXantenna. The native fan is translated -5.2 steps before clipping. No registration, imposed bounding rectangle or fit to image."}
+  ]
+}
