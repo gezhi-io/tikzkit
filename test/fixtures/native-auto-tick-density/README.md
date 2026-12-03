@@ -60,3 +60,23 @@ make the three added tick strokes/labels, restored curve heights, multiplier
 and legend legible. `diff.png` and full-resolution `signed/` pairs retain
 the independent PDF vs strict origin difference. Density and frame acceptance
 do not imply pixel identity or identical numeral weight.
+
+## Right-numeral acceptance
+
+After a capture, run `python3 -B test/fixtures/native-auto-tick-density/right_glyphs.py FINAL_STAGE --baseline BASELINE_STAGE`.
+Use the ordinary `after-<name>` replay for the new runtime. The glyph baseline
+is **4dc2d99f**, not this suite's older tick-density `frozen` stage: use a
+capture from that archived runtime or its portable-identical prior
+`2026-12-03-auto-ticks/after-final`. On another machine an `after-<name>`
+capture made at that commit is suitable. The chart, both CSVs, original PDF
+pixels and strict SVG must match between the two stages. The baseline by
+itself exits nonzero; the paired check requires all 14 frozen failures and
+all 14 final passes.
+
+For each digit string in both editor Render and reopened Download, compare
+to the strict native SVG reopened in that same Chrome at 384 dpi. Measure
+black ink relative to the actual tick, not the fitted page or a text bounding
+box. Limits: two device pixels plus 0.002 mm vector rounding for center and
+side bearings, 0.20 mm symmetric ink distance, and 5% integrated ink area
+(independent of the thresholded shape). The per-label results and artifact
+hashes are written to `right-glyphs.json` in each stage.

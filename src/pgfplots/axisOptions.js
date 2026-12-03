@@ -69,7 +69,6 @@ export function pgfplotsAxisHidden(axisOptions = {}, axis) {
 export function pgfplotsUsesNative2DText(options = {}) {
   if ((options["pgfplots 3d surface"] && !options["tikzkit pgfplots top view"]) ||
     Object.keys(options).some(key => key.startsWith("datavis "))) return false;
-  if (pgfplotsAxisHidden(options, "x") || pgfplotsAxisHidden(options, "y")) return false;
   // Picture scaling currently selects a smaller NFSS design rather than
   // scaling the original TeX box. Do not extend that path in this migration.
   if (Number(options["tikzkit pgfplots picture scale"] ?? 1) !== 1) return false;
@@ -89,8 +88,11 @@ export function pgfplotsUsesNative2DText(options = {}) {
         (font.style && font.style !== "normal") || font.mathVersion === "sans") return false;
     }
   }
-  const left = ["left", "bottom"].includes(modes[0]) && modes[1] === "left";
-  return modes.every(value => value === "box") || middle || left;
+  // PGF typesets the same tick node on either side of an oriented surface.
+  // Hiding the other dimension suppresses its ticks, not this node's TeX box.
+  const visible = modes.filter((value, i) => value !== "none" && !pgfplotsAxisHidden(options, i === 0 ? "x" : "y"));
+  return visible.length > 0 && visible.every(value =>
+    ["box", "middle", "center", "left", "right", "bottom", "top"].includes(value));
 }
 
 export function stripPgfLibraryDeclarations(source) {

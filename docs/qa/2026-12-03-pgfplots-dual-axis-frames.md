@@ -32,7 +32,7 @@ Both frames measure about 381.791 by 182.621 TeX pt. After native fixed-point en
 
 The original PDF was rendered by local `pdflatex`; local `/Library/TeX/texbin/tikztosvg` generated a separate strict SVG, rasterized with `rsvg-convert`. In Chrome the editor rendered the public source and the downloaded SVG was opened independently. Charts are shown at equal physical scale, with no image registration. From the primary origin, all 1,554 live path vertices agree with the native PDF to within 0.002 mm. This is **not** pixel identity: absolute page positions differ by up to 0.57 mm, and the live legend border differs by up to 0.41 mm. Subtracting the primary origin is appropriate for testing the data transform, not for testing the page crop or legend.
 
-Against the strict SVG reopened in the same Chrome, the seven right-axis numerals in the downloaded JS SVG sit about 0.35 mm higher and cover 23.5% more ink. The legend frame is 0.07-0.10 mm higher than strict. These are text and legend follow-ups; they are not errors in the measured tick or data positions.
+At the end of the **frame fix** (`4dc2d99f`), the seven right-axis numerals in the downloaded JS SVG still sat about 0.35 mm higher than strict SVG in the same Chrome and covered 23.5% more ink. The separate text fix is described below. The legend frame was 0.07-0.10 mm higher than strict; this is not a data-transform error.
 
 Replay from the repository root using the [fixture prerequisites](../../test/fixtures/native-auto-tick-density/README.md):
 
@@ -44,3 +44,15 @@ python3 test/fixtures/native-auto-tick-density/replay.py after-final /tmp/tikzki
 ```
 
 Use a fresh output directory. The replay retains the native probe, strict SVG/PNG, editor capture, reopened download, per-vertex measurements and signed differences. Set `PW` to an installed Playwright `index.mjs` if necessary. This change covers numeric enlargement on explicitly bounded linear middle axes and independent overlaid frames. Inferred middle-axis ranges, physical-dimension padding and 3D/logarithmic sizing are not newly validated here.
+
+## Follow-up: right-axis numeral placement
+
+![Same page crop at 384 dpi: direct MacTeX, strict SVG, old download, corrected editor and corrected download](assets/pgfplots-dual-axis-numerals.png)
+
+In MacTeX's `pgfplots.code.tex`, `\axisdefaultticklabel` passes `\pgfmathprintnumber{\tick}` through the tick-label typesetter; the default style adds no strut. In `pgfplotsticks.code.tex`, `\pgfplots@drawticklabels@onorientedsurf@prepareanchor` selects a side and anchor, not a new font. Hiding the x axis does not change the y label's math box. Previously the JS right axis emitted whole strings with the browser's `dominant-baseline="middle"`; the left axis already used TeX metrics. The visible sides now use the same CM glyph advances and measured node anchors on both axes. No per-value offsets or font-weight adjustments were added. This does not migrate picture-scaled or non-CM description families.
+
+The same seven labels (`0` through `300` in steps of `50`) were checked separately from their tick strokes in Chrome at 384 dpi. Relative to strict SVG in that browser, mean vertical ink-center offsets changed from -0.388 to +0.014 mm in the editor and from -0.350 to +0.051 mm in the reopened download. Integrated ink area changed from 123.4% and 123.5% of reference to 99.8% in both. These are raster measurements, not claims of identical pixels or a new correction to the frame geometry.
+
+The [glyph regression](../../test/pgfplots-outer-tick-glyphs.test.js) also reads native PDF glyph origins relative to the tick endpoints. For example, `50` starts 3.533 TeX pt to the right of the outside end, with its baseline 3.222 pt below the tick. A math minus adds depth: the baseline of `-1.5` belongs only 2.805 pt below the tick. Preserving this distinction is why a fixed shift would not be a valid fix.
+
+To repeat the [browser ink check](../../test/fixtures/native-auto-tick-density/README.md#right-numeral-acceptance), compare a current capture to `4dc2d99f` in the same Chrome. All seven previously failed in both Render and Download; all fourteen now pass. A separate mixed-side control (`axis x line*=top,axis y line*=right,compat=1.18`) still places the **axis titles** below and left instead of above and right. This predates the numeral fix and is not covered by its acceptance result.
