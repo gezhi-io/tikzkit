@@ -1,0 +1,12 @@
+\documentclass[border=2pt]{standalone}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.7}
+\begin{document}
+\begin{tikzpicture}
+\begin{axis}[axis x line=top,axis y line=right,scale only axis,width=100pt,height=70pt,
+  xmin=0,xmax=4,ymin=0,ymax=6,enlargelimits=false,xtick={0,2,4},ytick={0,3,6},
+  xlabel={Hours},xlabel style={color=red},ylabel={Mass},ylabel style={color=blue}]
+  \addplot[mark=none,green!50!black] coordinates {(0,1)(2,5)(4,2)};
+\end{axis}
+\end{tikzpicture}
+\end{document}

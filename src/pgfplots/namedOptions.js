@@ -1,4 +1,4 @@
-import { applyStyleDeclarations, mergeOptionOrder, parseOptions, pgfplotsCoordinateFilterKey } from "../engine/options.js";
+import { applyStyleDeclarations, mergeOptionOrder, parseOptions, pgfplotsCoordinateFilterKey, pgfplotsAxisTitleActionKey } from "../engine/options.js";
 
 // Some PGFPlots keys are shorthand for appending to a named style, e.g.
 // "legend image post style". Respect replacements interspersed with appends.
@@ -65,8 +65,8 @@ function extractBalancedGroup(source, start) {
   return null;
 }
 
-function assignCoordinateFilter(target, raw, value) {
-  if (pgfplotsCoordinateFilterKey(raw)) {
+function assignOrderedPgfplotsAction(target, raw, value) {
+  if (pgfplotsCoordinateFilterKey(raw) || pgfplotsAxisTitleActionKey(raw)) {
     mergeOptionOrder(target, { [raw]: value });
   } else if (raw === "unbounded coords" || raw === "/pgfplots/unbounded coords") {
     delete target["unbounded coords"];
@@ -76,11 +76,11 @@ function assignCoordinateFilter(target, raw, value) {
 }
 
 // Ordinary global defaults are overwritten by an inner scope. Coordinate
-// filters, unlike scalar defaults, append at their position in the key list.
+// filters and axis-title setters execute at their position in the key list.
 export function inheritPgfplotsOptions(target = {}, source = {}) {
   const result = { ...target };
   for (const [key, value] of Object.entries(source)) {
-    if (!assignCoordinateFilter(result, key, value)) result[key] = value;
+    if (!assignOrderedPgfplotsAction(result, key, value)) result[key] = value;
   }
   return result;
 }
@@ -88,7 +88,7 @@ export function inheritPgfplotsOptions(target = {}, source = {}) {
 export function mergePgfplotsOptionMaps(target = {}, source = {}) {
   const merged = { ...target };
   for (const [raw, value] of Object.entries(source || {})) {
-    if (assignCoordinateFilter(merged, raw, value)) continue;
+    if (assignOrderedPgfplotsAction(merged, raw, value)) continue;
     const key = raw === "/tikz/mark" ? "mark" : raw;
     if (isAccumulatingPgfplotsOption(key) && Object.hasOwn(merged, key)) {
       merged[key] = [...optionValues(merged[key]), ...optionValues(value)];

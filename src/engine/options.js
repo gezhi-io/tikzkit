@@ -120,7 +120,7 @@ export function stripTexComments(input = "") {
 function setParsedOption(options, key, value) {
   key = normalizePositioningKey(key);
   if (key === "/pgf/tips") key = "tips";
-  if (key === "draw" || key === "fill" || key === "double" || positioningRegisterName(key) || automataParameterName(key) || petriAppendKey(key) || pictureHookKey(key) || pgfplotsCoordinateFilterKey(key)) return setOrderedOption(options, key, value);
+  if (key === "draw" || key === "fill" || key === "double" || positioningRegisterName(key) || automataParameterName(key) || petriAppendKey(key) || pictureHookKey(key) || pgfplotsCoordinateFilterKey(key) || pgfplotsAxisTitleActionKey(key)) return setOrderedOption(options, key, value);
   if (key === "pattern" || key === "/tikz/pattern") {
     // PGF's empty/none forms only toggle filling. Keep that action distinct
     // from selecting ink so a bare key cannot shadow a scoped tile name.
@@ -1298,6 +1298,12 @@ export function pgfplotsCoordinateFilterKey(key) {
   return /^(?:\/pgfplots\/)?(restrict [xy] to domain\*?|[xy] filter\/\.(?:append )?expression)$/.exec(key)?.[1];
 }
 
+// Unstarred line keys can replace a title style between two style appends.
+export function pgfplotsAxisTitleActionKey(key) {
+  if (key.startsWith("tikzkit prior ")) key = key.slice(14).replace(/ \d+$/, "");
+  return /^(?:\/pgfplots\/)?((?:[xy] ?)?label style|axis (?:lines|[xy] line)|[xy]label (?:absolute|near ticks)|compat\/labels|compat\/axis line style (?:pre|post) 1\.8)$/.exec(key)?.[1];
+}
+
 export function pictureHookKey(key) {
   if (key.startsWith("tikzkit prior ")) key = key.slice(14).replace(/ \d+$/, "");
   if (key.startsWith("/tikz/")) key = key.slice(6);
@@ -1309,7 +1315,7 @@ function setOrderedOption(options, key, value) {
   key = automataParameterName(key) ?? key;
   if (preserveAutomataWrite(options, key, value)) return;
   if (key === "/pgf/tips") key = "tips";
-  const register = positioningRegisterName(key) ?? petriAppendKey(key) ?? pictureHookKey(key) ?? pgfplotsCoordinateFilterKey(key);
+  const register = positioningRegisterName(key) ?? petriAppendKey(key) ?? pictureHookKey(key) ?? pgfplotsCoordinateFilterKey(key) ?? pgfplotsAxisTitleActionKey(key);
   if (register) {
     key = register;
     if (Object.hasOwn(options, key)) {

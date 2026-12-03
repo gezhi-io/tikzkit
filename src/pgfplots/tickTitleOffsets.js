@@ -5,7 +5,7 @@ import { layoutNativeText } from "../tex/textBox.js";
 import { layoutNativeMath } from "../tex/mathBox.js";
 import { isPgfplotsIntervalPlot } from "./intervalPlots.js";
 import { pgfplotsRoleFontCommand } from "./fonts.js";
-import { pgfplotsCompatAtLeast, pgfplotsCompatLevel } from "./compat.js";
+import { resolveAxisTitleStyle } from "./axisTitleStyles.js";
 import { isMiddleAxis } from "./geometry.js";
 import { pgfplotsUsesNative2DText } from "./axisOptions.js";
 import { axisRenderedTickLabels, axisTickLabelInnerSep, axisTickLabelStyleOptions, axisTickNumberFormat, normalizedTickAlignment, pgfplotsTickSides } from "./ticks.js";
@@ -15,8 +15,7 @@ import { axisRenderedTickLabels, axisTickLabelInnerSep, axisTickLabelStyleOption
 export function measuredTickTitleOffsets(axisModel) {
   const { options, ticks } = axisModel;
   const grouped = options["pgfplots bar category axis"];
-  if (options["pgfplots 3d surface"] || !pgfplotsUsesNative2DText(options) || isMiddleAxis(options) ||
-    !pgfplotsCompatAtLeast(pgfplotsCompatLevel(options), "1.3")) return {};
+  if (options["pgfplots 3d surface"] || !pgfplotsUsesNative2DText(options) || isMiddleAxis(options)) return {};
   const measured = {};
   for (const axis of ["x", "y"]) {
     const { both, labelSide } = pgfplotsTickSides(options, axis);
@@ -24,9 +23,8 @@ export function measuredTickTitleOffsets(axisModel) {
       (options[`${axis}ticklabels`] || (grouped && !options[`pgfplots symbolic ${axis} labels`]));
     if (!options[`${axis}label`] || labelSide === "middle" || (both && labelSide !== "upper" && !barLabels) ||
       options[`extra ${axis} ticks`] !== undefined || options[`${axis} axis label offset`] !== undefined) continue;
-    const labelStyle = [options["label style"], options[`${axis} label style`], options[`${axis}label style`]]
-      .filter(Boolean).join(",");
-    if (parseOptions(labelStyle).at !== undefined) continue;
+    const title = resolveAxisTitleStyle(options, axis);
+    if (!title.nearTicks || parseOptions(title.style).at !== undefined) continue;
     const style = axisTickLabelStyleOptions(options, axis);
     // Rotated, paragraph and explicitly anchored tick nodes need their full
     // projected shape; keep those on the existing path until separately audited.

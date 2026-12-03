@@ -8,12 +8,13 @@ from xml.etree import ElementTree as ET
 import fitz
 import numpy as np
 
-from replay_titles import BASE, BARS, HERE, INPUTS, TOP, sha
+from replay_titles import BARS, HERE, LEGACY, PRESETS, TOP, sha
 sys.path.insert(0,str(HERE.parent/"native-antennas"))
 from antennas import distance, qa
 
 MM=25.4/72
 NAMES={TOP:{"Hours":"red","Mass":"blue"}, BARS:{"vaule":"red","weight":"blue","items":"black"}}
+NAMES[LEGACY]=NAMES[TOP]
 NS="{http://www.w3.org/2000/svg}"
 
 
@@ -45,9 +46,9 @@ def physical(file,case,strict=False):
                 pts=np.array(it[1:])*MM; span=np.ptp(pts,axis=0)
                 if max(rgb)<1 and min(span)<.005 and max(span)>20: lines.append(pts)
                 if max(abs(rgb-128))<2 and min(span)<.005 and 1.4<max(span)<1.6: ticks.append(pts)
-                if case==TOP and max(abs(rgb-[0,128,0]))<2: data.append(pts)
+                if case!=BARS and max(abs(rgb-[0,128,0]))<2: data.append(pts)
         horizontal=[x for x in lines if np.ptp(x[:,0])>20]; vertical=[x for x in lines if np.ptp(x[:,1])>20]
-        assert len(horizontal)==len(vertical)==(1 if case==TOP else 2), (case,lines)
+        assert len(horizontal)==len(vertical)==(2 if case==BARS else 1), (case,lines)
         arr=np.concatenate(lines); frame=np.r_[arr.min(0),arr.max(0)]
         if strict: titles=strict_origins(file,case,frame)
         else:
@@ -60,7 +61,7 @@ def physical(file,case,strict=False):
         assert set(titles)==set(NAMES[case])
     for title in titles.values():
         title["frameOriginMm"]=title["originMm"]-frame[:2]
-    if case==TOP:
+    if case!=BARS:
         assert len(data)==2 and len(ticks)==6
     return dict(pageMm=size,frameMm=frame,dimensionsMm=frame[2:]-frame[:2],pageMarginsMm=np.r_[frame[:2],size-frame[2:]],
                 titles=titles,frameRelativeGreenSegmentsMm=np.array(data)-frame[:2] if data else [],tickCount=len(ticks))
@@ -102,16 +103,16 @@ def write(file,obj):
     file.write_text(json.dumps(obj,indent=2,default=lambda a:np.asarray(a).round(7).tolist())+"\n")
 
 
-def capture(stage):
+def capture(stage,inputs):
     cap=qa.read_json(stage/"capture.json"); summary=qa.read_json(stage/"summary.json"); runtime=qa.read_json(stage/"runtime.json")
     assert cap["summarySha256"]==sha(stage/"summary.json") and runtime["rendererSha256"]==cap["environment"]["rendererSha256"]
     assert cap["dpi"]==384 and cap["deviceScaleFactor"]==4 and not(cap["errors"] or cap["badRequests"])
     assert summary["gate"]["accepted"] and summary["tikztosvgEngine"]==summary["nativeLatexEngine"]=="pdflatex"
-    assert {r["id"] for r in cap["rows"]}==set(INPUTS)
+    assert {r["id"] for r in cap["rows"]}==set(inputs)
     for r in cap["rows"]:
         case=r["id"]; entry=next(e for e in summary["cases"] if e["id"]==case)
-        assert r["sourceSha256"]==INPUTS[case]==sha(Path(cap["fixtureRoot"])/r["source"])
-        assert sha(stage/".mactex-work"/case/"reference.tex")==INPUTS[case]
+        assert r["sourceSha256"]==inputs[case]==sha(Path(cap["fixtureRoot"])/r["source"])
+        assert sha(stage/".mactex-work"/case/"reference.tex")==inputs[case]
         assert r["originalPdfInputMatchesSource"] and r["editorRenderClicked"] and r["previousSvgDetached"]
         assert not(r["diagnostics"] or r["exportDiagnostics"]) and r["suggestedDownload"]==case+".svg"
         prov=entry["referenceProvenance"]
@@ -124,10 +125,11 @@ def capture(stage):
     return cap
 
 
-def main(stage):
+def main(stage,preset):
     from title_sheets import make
-    cap=capture(stage); base=stage.parent/"frozen"; frozen=stage==base; old=cap if frozen else capture(base)
-    assert old["revision"]==BASE and old["browser"]==cap["browser"]
+    cap=capture(stage,preset.inputs); base=stage.parent/"frozen"; frozen=stage==base
+    old=cap if frozen else capture(base,preset.inputs)
+    assert old["revision"]==preset.base and old["browser"]==cap["browser"]
     for k in ("fontsSha256","externalFontInventorySha256"): assert old["environment"][k]==cap["environment"][k]
     out={}; checks={}; passed=True; tol=.020
     for row in cap["rows"]:
@@ -157,17 +159,24 @@ def main(stage):
             frameOK=maxabs(native["frameSizeDeltaMm"])<tol
             controlStable=(maxabs(p["pageDeltaMm"])<tol and maxabs(p["frameMarginsDeltaMm"])<tol and
                 all(t["frameRelativeInkDistanceMm"]<=qa.PAINT for t in p["titles"].values()))
+            control=case==BARS or (case==TOP and LEGACY in preset.inputs)
             cc[panel]=dict(frameDimensionsMatch=frameOK,titleBaselinesMatch=stable,
-                           titleInkMatchesStrictChrome=paint,unchangedFromFrozenControl=controlStable if case==BARS else None)
-            if case==TOP:
+                           titleInkMatchesStrictChrome=paint,unchangedFromFrozenControl=controlStable if control else None)
+            if case!=BARS:
                 x,y=native["titles"]["Hours"],native["titles"]["Mass"]
                 crop=maxabs(native["frameMarginsDeltaMm"])<tol and maxabs(native["pageDeltaMm"])<tol
                 data=maxabs(native["dataDeltaMm"])<tol
                 cc[panel].update(naturalPageAndFrameMatch=crop,greenCurveMatches=data)
-                passed &= frameOK and data and (x["frameRelativeBaselineDeltaMm"][1]>30 and
-                    y["frameRelativeBaselineDeltaMm"][0]<-40 if frozen else stable and paint and crop)
+                if frozen and not control:
+                    dx=y["frameRelativeBaselineDeltaMm"][0]; dy=x["frameRelativeBaselineDeltaMm"][1]
+                    expected=(dx < -3 and dy < -.1) if case==LEGACY else (dx < -40 and dy > 30)
+                else:
+                    expected=stable and paint and crop
+                passed &= frameOK and data and expected
+                if control:
+                    passed &= controlStable and all(panels[panel][a]==prior[panel][a] for a in ("svgSha256","sha256"))
             else: passed &= stable and frameOK and paint and controlStable
-        make(stage,case,files,vec,not frozen)
+        make(stage,case,files,vec,not frozen,preset.base[:8])
         for group in ink.values():
             for val in group.values(): del val["mask"]
         out[case]=dict(physical=vec,ink=ink,comparisons=comp,
@@ -181,4 +190,4 @@ def main(stage):
     return 0 if passed else 1
 
 
-if __name__=="__main__":sys.exit(main(Path(sys.argv[1]).resolve()))
+if __name__=="__main__":sys.exit(main(Path(sys.argv[1]).resolve(),PRESETS[sys.argv[2] if len(sys.argv)>2 else "modern"]))

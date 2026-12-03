@@ -22,15 +22,17 @@ def board(file,title,note,panels,scale):
     sheet.save(file)
 
 
-def make(stage,case,files,geometry,final):
+def make(stage,case,files,geometry,final,revision):
     label="Top and right titles" if case.startswith("pgfplots-") else "Public grouped bars"
     sub=stage/("top-right" if case.startswith("pgfplots-") else "grouped-bars"); sub.mkdir(exist_ok=True)
+    if case=="pgfplots-legacy-outer-axis-titles":
+        label="Legacy top and right titles"; sub=stage/"legacy-top-right"; sub.mkdir(exist_ok=True)
     stamp=stage.name if final else "frozen"
     keys=["pdf","rsvg","frozen/live","frozen/download"]+([stamp+"/live",stamp+"/download"] if final else [])
     def name(k):
         if k=="pdf": return "Original source | MacTeX PDF"
         if k=="rsvg": return "Strict tikztosvg | librsvg"
-        a,b=k.split("/"); return ("Frozen fee56131" if a=="frozen" else stamp)+" | "+("editor Render" if b=="live" else "reopened Download")
+        a,b=k.split("/"); return ("Frozen "+revision if a=="frozen" else stamp)+" | "+("editor Render" if b=="live" else "reopened Download")
     images={k:qa.white_rgb(f) for k,f in files.items()}; scale=.63 if case.startswith("pgfplots-") else .436
     board(sub/"comparison.png",label+" | natural pages","All panels share the same physical scale and page origin. Gray beyond a white page is outside its crop.",
           [(name(k),images[k]) for k in keys],scale)

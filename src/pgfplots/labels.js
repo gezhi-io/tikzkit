@@ -4,7 +4,7 @@ import { formatAxisPoint, joinOptions } from "./format.js";
 import { pgfplotsPictureFontScale, pgfplotsRoleFontCommand } from "./fonts.js";
 import { axisTickLabelNormalExtent } from "./geometry.js";
 import { pgfplotsAxisHidden, pgfplotsUsesNative2DText } from "./axisOptions.js";
-import { pgfplotsCompatAtLeast, pgfplotsCompatLevel } from "./compat.js";
+import { resolveAxisTitleStyle } from "./axisTitleStyles.js";
 import { parseTikzFontPatch } from "../tex/fontSpec.js";
 import { layoutNativeTextRun } from "../tex/textBox.js";
 import { measurePlainTextTeXBoxPt } from "../tikz/textMetrics.js";
@@ -16,6 +16,7 @@ const PGFPLOTS_MIDDLE_AXIS_MATH_LABEL_BOTTOM_PADDING = "1.98pt";
 const PGFPLOTS_PLAIN_AXIS_LABEL_WIDTH_SCALE = 1.06;
 const PGFPLOTS_ABSOLUTE_XLABEL_SHIFT = parseDimension("15pt", {});
 const PGFPLOTS_ABSOLUTE_YLABEL_SHIFT = parseDimension("35pt", {});
+const PGFPLOTS_RIGHT_YLABEL_SHIFT = parseDimension("33pt", {});
 
 export function createAxisLabelModel(axisOptions = {}) {
   return {
@@ -33,13 +34,19 @@ export function renderAxisLabels(axisOptions = {}, ranges = {}, geometry = {}, t
   const nativeText = pgfplotsUsesNative2DText(axisOptions);
   const xAxisMiddle = isAxisLineMiddle(axisOptions, "x");
   const yAxisMiddle = isAxisLineMiddle(axisOptions, "y");
-  const labelFont = (axis) => roleFontOption("axisLabel", axisOptions, axisLabelFontOption(axisOptions, axis));
+  const datavisLabelPlacement = String(axisOptions["datavis axis label placement"] || "").trim().toLowerCase();
+  const planarFrame = !datavisLabelPlacement && !axisOptions["pgfplots 3d surface"];
+  const titles = {
+    x: resolveAxisTitleStyle(axisOptions, "x", planarFrame && !xAxisMiddle),
+    y: resolveAxisTitleStyle(axisOptions, "y", planarFrame && !yAxisMiddle)
+  };
+  const labelFont = (axis) => roleFontOption("axisLabel", axisOptions, axisLabelFontOption(axisOptions, axis, titles[axis].style));
   const titleFont = roleFontOption("title", axisOptions, fontFromStyle(axisOptions["title style"]) || axisOptions["axis title font"]);
   const xLabelOffset = parseAxisLabelOffset(
     axisOptions["x axis label offset"],
-    tickOffsets.x ?? defaultXAxisLabelOffset(axisOptions, geometry, yOffset, xAxisMiddle)
+    titles.x.nearTicks && tickOffsets.x != null ? tickOffsets.x
+      : defaultXAxisLabelOffset(axisOptions, yOffset, xAxisMiddle, titles.x.nearTicks)
   );
-  const datavisLabelPlacement = String(axisOptions["datavis axis label placement"] || "").trim().toLowerCase();
   if (datavisLabelPlacement === "end") {
     const cleanAxisOffset = axisOptions["datavis clean axes"] ? parseAxisCleanPadding(axisOptions) : 0;
     if (axisOptions.xlabel && !pgfplotsAxisHidden(axisOptions, "x")) {
@@ -63,25 +70,24 @@ export function renderAxisLabels(axisOptions = {}, ranges = {}, geometry = {}, t
   // Box descriptions use the displayed frame, not the surveyed data extrema.
   // Enlargement can move the first bar well inside that frame.
   const boxRanges = datavisLabelPlacement ? ranges : geometry.lineRanges || finalRanges;
-  const nearTickFrame = !datavisLabelPlacement && !axisOptions["pgfplots 3d surface"] && pgfplotsLabelsNearTicks(axisOptions);
   const yAxis = axisZeroValue(finalRanges, "y");
   const xAxis = axisZeroValue(finalRanges, "x");
   if (axisOptions.xlabel && !pgfplotsAxisHidden(axisOptions, "x")) {
-    const xlabelStyle = axisLabelStyle(axisOptions, "x");
+    const { style: xlabelStyle, nearTicks, upperAbsolute } = titles.x;
     const rotation = axisLabelRotation(xlabelStyle, null);
-    const nearFrame = !xAxisMiddle && nearTickFrame;
-    const upper = nearFrame && pgfplotsTickSides(axisOptions, "x").labelUpper;
+    const nearFrame = !xAxisMiddle && planarFrame && nearTicks;
+    const upper = upperAbsolute || (nearFrame && pgfplotsTickSides(axisOptions, "x").labelUpper);
     const point = xAxisMiddle
       ? geometry.mapPoint({ x: labelRanges.xMax, y: yAxis })
-      : nearFrame ? tickSideTitlePoint(geometry, boxRanges, "x", upper, xLabelOffset)
+      : planarFrame ? tickSideTitlePoint(geometry, boxRanges, "x", upper, xLabelOffset)
       : offsetPoint(geometry.mapPoint({ x: (boxRanges.xMin + boxRanges.xMax) / 2, y: boxRanges.yMin }), 0, -xLabelOffset);
-    const anchor = xAxisMiddle ? "south east" : nearFrame ? inwardTitleAnchor("x", upper, rotation) : "north";
+    const anchor = xAxisMiddle ? "south east" : nearFrame ? inwardTitleAnchor("x", upper, rotation) : upper ? "south" : "north";
     const placement = applyAxisLabelStyle(point, anchor, xlabelStyle, {
       geometry,
       xOffset,
       yOffset,
-      defaultAtShift: !xAxisMiddle && !pgfplotsLabelsNearTicks(axisOptions)
-        ? { x: 0, y: -PGFPLOTS_ABSOLUTE_XLABEL_SHIFT } : undefined,
+      defaultAtShift: !xAxisMiddle && !nearTicks
+        ? { x: 0, y: (upper ? 1 : -1) * PGFPLOTS_ABSOLUTE_XLABEL_SHIFT } : undefined,
       defaultHorizontal: xAxisMiddle ? "right" : "center",
       defaultVertical: xAxisMiddle ? "above" : "below"
     });
@@ -98,13 +104,13 @@ export function renderAxisLabels(axisOptions = {}, ranges = {}, geometry = {}, t
     commands.push(`\\node[${joinOptions(labelOptions)}] at ${formatAxisPoint(placement.point)} {${axisLabelText(axisOptions.xlabel, xlabelStyle)}};`);
   }
   if (axisOptions.ylabel && !pgfplotsAxisHidden(axisOptions, "y")) {
-    const ylabelStyle = axisLabelStyle(axisOptions, "y");
+    const { style: ylabelStyle, nearTicks, upperAbsolute } = titles.y;
     const defaultRotation = yAxisMiddle || datavisLabelPlacement === "upright" ? null : 90;
     const rotation = axisLabelRotation(ylabelStyle, defaultRotation);
     const boxedYLabel = datavisLabelPlacement !== "upright" && !yAxisMiddle && (nativeText || !isLeftOpenAxis(axisOptions));
-    const nearTicks = pgfplotsLabelsNearTicks(axisOptions);
-    const nearFrame = !yAxisMiddle && nearTickFrame;
-    const upper = nearFrame && pgfplotsTickSides(axisOptions, "y").labelUpper;
+    const nearFrame = !yAxisMiddle && planarFrame && nearTicks;
+    const upper = upperAbsolute || (nearFrame && pgfplotsTickSides(axisOptions, "y").labelUpper);
+    const absoluteShift = upperAbsolute ? PGFPLOTS_RIGHT_YLABEL_SHIFT : -PGFPLOTS_ABSOLUTE_YLABEL_SHIFT;
     const ylabelXOffset =
       datavisLabelPlacement === "upright" && !yAxisMiddle
         ? (axisOptions["datavis clean axes"] ? parseAxisCleanPadding(axisOptions) : 0) + Math.max(0.48, xOffset * 1.8)
@@ -115,10 +121,10 @@ export function renderAxisLabels(axisOptions = {}, ranges = {}, geometry = {}, t
             ? axisTickOutwardProjection(axisOptions, "y") +
               axisTickLabelNormalExtent(axisOptions, "y", ranges, { width: geometry.width, height: geometry.height })
             // `ylabel absolute`: at={(0,0.5)}, xshift=-35pt, rotate=90.
-            : PGFPLOTS_ABSOLUTE_YLABEL_SHIFT;
+            : Math.abs(absoluteShift);
     const point = yAxisMiddle
       ? geometry.mapPoint({ x: xAxis, y: labelRanges.yMax })
-      : nearFrame ? tickSideTitlePoint(geometry, boxRanges, "y", upper, tickOffsets.y ?? ylabelXOffset)
+      : planarFrame ? tickSideTitlePoint(geometry, boxRanges, "y", upper, nearTicks ? tickOffsets.y ?? ylabelXOffset : ylabelXOffset)
       : offsetPoint(geometry.mapPoint({ x: boxRanges.xMin, y: (boxRanges.yMin + boxRanges.yMax) / 2 }), -ylabelXOffset, 0);
     const defaultYLabelAnchor = yAxisMiddle
       ? "north west"
@@ -134,8 +140,7 @@ export function renderAxisLabels(axisOptions = {}, ranges = {}, geometry = {}, t
       xOffset,
       yOffset,
       defaultRotation,
-      defaultAtShift: !yAxisMiddle && !pgfplotsLabelsNearTicks(axisOptions)
-        ? { x: -PGFPLOTS_ABSOLUTE_YLABEL_SHIFT, y: 0 } : undefined,
+      defaultAtShift: !yAxisMiddle && !nearTicks ? { x: absoluteShift, y: 0 } : undefined,
       defaultHorizontal: yAxisMiddle ? "right" : "left",
       defaultVertical: yAxisMiddle ? "below" : "center"
       }
@@ -189,26 +194,13 @@ function axisTitleDefaultShift(axisOptions = {}) {
   return PGFPLOTS_AXIS_TITLE_SHIFT;
 }
 
-function axisLabelFontOption(axisOptions = {}, axis) {
+function axisLabelFontOption(axisOptions, axis, style) {
   const values = [
     axisOptions["axis label font"],
-    fontFromStyle(axisLabelStyle(axisOptions, axis)),
+    fontFromStyle(style),
     axisOptions[`${axis} label font`]
   ];
   return values.filter((value) => value !== undefined && value !== null && String(value).trim()).at(-1) || "";
-}
-
-// PGF's label style and the two axis-specific aliases append to the same
-// every-axis-label style. Preserve their source order rather than choosing
-// one alias, which used to drop shared colors, inner sep and alias fonts.
-function axisLabelStyle(axisOptions, axis) {
-  const styles = [];
-  for (const [key, value] of Object.entries(axisOptions)) {
-    if (["label style", `${axis} label style`, `${axis}label style`].includes(key) && value !== true && value != null) {
-      styles.push(...(Array.isArray(value) ? value : [value]));
-    }
-  }
-  return styles.join(",");
 }
 
 function fontFromStyle(raw) {
@@ -275,10 +267,10 @@ function parseAxisLabelOffset(value, fallback) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function defaultXAxisLabelOffset(axisOptions = {}, geometry = {}, fallback, middleAxis) {
+function defaultXAxisLabelOffset(axisOptions, fallback, middleAxis, nearTicks) {
   if (middleAxis) return fallback;
   // `xlabel absolute` (the initial compat level): at={(0.5,0)}, below, yshift=-15pt.
-  if (!pgfplotsLabelsNearTicks(axisOptions)) return PGFPLOTS_ABSOLUTE_XLABEL_SHIFT;
+  if (!nearTicks) return PGFPLOTS_ABSOLUTE_XLABEL_SHIFT;
   const tickProjection = axisTickOutwardProjection(axisOptions, "x");
   const tickFont = pgfplotsRoleFontCommand("tick", axisOptions, axisTickLabelFontOption(axisOptions, "x"));
   const tickFontSizePt = Number(parseTikzFontPatch(tickFont).sizePt) || 10;
@@ -291,13 +283,6 @@ function defaultXAxisLabelOffset(axisOptions = {}, geometry = {}, fallback, midd
   const defaultTickInnerSep = parseDimension(`${tickFontSizePt * 0.3333}pt`, {});
   const tickInnerSep = explicitTickLabelInnerSep(axisOptions, "x") || defaultTickInnerSep;
   return Math.max(fallback, tickProjection + tickGlyphHeight + tickInnerSep * 2);
-}
-
-// PGFPlots' `compat/labels`: the initial `default` level maps to `pre 1.3`,
-// which installs `xlabel absolute`/`ylabel absolute`; 1.3 and newer install
-// `xlabel near ticks`/`ylabel near ticks`.
-function pgfplotsLabelsNearTicks(axisOptions = {}) {
-  return pgfplotsCompatAtLeast(pgfplotsCompatLevel(axisOptions), "1.3");
 }
 
 // How far a major tick reaches outside the axis line, which `ticklabel cs`

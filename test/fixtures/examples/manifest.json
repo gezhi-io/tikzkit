@@ -9297,6 +9297,14 @@
       "sourceCorpus": "TikZKit regression checked against native PGFPlots",
       "semanticOwner": "src/pgfplots/labels.js",
       "features": ["compat=1.18", "axis x line*=top", "axis y line*=right", "colored axis titles"]
+    },
+    {
+      "id": "pgfplots-legacy-outer-axis-titles",
+      "title": "Legacy top and right axis titles",
+      "source": "pgfplots/legacy-outer-axis-titles.tex",
+      "sourceCorpus": "TikZKit regression checked against native PGFPlots",
+      "semanticOwner": "src/pgfplots/labels.js",
+      "features": ["compat=1.7", "axis x line=top", "axis y line=right", "colored axis titles"]
     }
   ]
 }

@@ -7,11 +7,24 @@ import test from "node:test";
 import { tikzToSvg } from "../src/index.js";
 
 const fixture = readFileSync(new URL("./fixtures/examples/pgfplots/outer-axis-titles-top-right.tex", import.meta.url), "utf8");
+const legacyFixture = readFileSync(new URL("./fixtures/examples/pgfplots/legacy-outer-axis-titles.tex", import.meta.url), "utf8");
 const sides = "axis x line*=top,axis y line*=right";
-const picture = /\\begin\{tikzpicture\}[\s\S]*?\\end\{tikzpicture\}/;
+const unstarred = "axis x line=top,axis y line=right";
+const compatKey = /\\pgfplotsset\{compat=([^}]+)\}/;
 const top = [37.041, 86.844, 0], right = [122.232, 23.973, 90];
 const bottom = [37.041, -23.676, 0], left = [-15.399, 23.973, 90];
+const fixedTop = [37.041, 88.535, 0], fixedRight = [136.417, 23.974, 90];
 const cases = [
+  { name: "1.7 unstarred upper axes use the fixed title offsets", legacy: true, titles: [fixedTop, fixedRight] },
+  { name: "1.3 unstarred upper axes use the same fixed offsets", legacy: true, compat: "1.3", titles: [fixedTop, fixedRight] },
+  { name: "1.7 starred axes keep the near-tick title styles", legacy: true, sides, titles: [top, right] },
+  { name: "1.8 unstarred axes switch to the near-tick title styles", compat: "1.8", sides: unstarred,
+    titles: [[37.041, 88.978, 0], [124.366, 23.973, 90]] },
+  { name: "legacy unstarred setters replace earlier shared and axis-specific shifts", legacy: true,
+    sides: "label style={xshift=12pt},xlabel style={yshift=9pt}," + unstarred, titles: [fixedTop, fixedRight] },
+  { name: "interleaved aliases append each shift after the legacy reset", legacy: true,
+    extra: "xlabel style={xshift=2pt},label style={xshift=3pt},x label style={xshift=4pt},xlabel style={xshift=1pt}",
+    titles: [[47.041,88.535,0],[136.417,26.974,90]] },
   { name: "actual Hours/Mass fixture", titles: [top, right] },
   { name: "opposite ticklabelpos on both one-sided axes", extra: "ticklabelpos=lower", titles: [top, right] },
   { name: "reversed x data", extra: "x dir=reverse", reverseX: true, titles: [top, right] },
@@ -28,7 +41,9 @@ const cases = [
 ];
 
 function source(c) {
-  let s = fixture.replace(sides, [c.sides ?? sides, c.extra].filter(Boolean).join(","));
+  const original = c.legacy ? legacyFixture : fixture, originalSides = c.legacy ? unstarred : sides;
+  let s = original.replace(originalSides, [c.sides ?? originalSides, c.extra].filter(Boolean).join(","));
+  if (c.compat) s = s.replace(compatKey, String.raw`\pgfplotsset{compat=${c.compat}}`);
   if (c.resized) s = s.replace("width=100pt,height=70pt", "width=140pt,height=90pt");
   if (c.explicit) s = s.replace("color=red", "color=red,at={(axis description cs:0.25,0.75)},anchor=base west,rotate=30")
     .replace("color=blue", "color=blue,at={(axis description cs:0.8,0.2)},anchor=south east,rotate=-20");
@@ -115,7 +130,12 @@ const pdfProbe = String.raw`
 import json, sys, fitz
 factor = 72.27 / 72
 def inspect(page):
-    frame = max((d["scissor"] for d in page.get_drawings(extended=True) if d["type"] == "clip"), key=lambda r: r.get_area())
+    # Older compat levels also clip the tick marks. Register to the green
+    # data stroke's enclosing clip, not the largest clip on the page.
+    draws = page.get_drawings(extended=True)
+    i = next(i for i, d in enumerate(draws) if d.get("color") == (0, .5, 0))
+    frame = next(d["scissor"] for d in reversed(draws[:i])
+                 if d["type"] == "clip" and d["level"] == draws[i]["level"] - 1)
     ink = {"Hours": [], "Mass": []}
     for block in page.get_text("rawdict")["blocks"]:
         for line in block.get("lines", []):
@@ -135,11 +155,23 @@ test("MacTeX replays the actual source and title variants against the painted pl
 }, () => {
   const dir = mkdtempSync(join(tmpdir(), "tikzkit-axis-titles-"));
   try {
-    const pages = cases.map(c => source(c).match(picture)[0]);
-    const doc = fixture.replace("[border=2pt]", "[multi=tikzpicture,border=2pt]").replace(picture, () => pages.join("\n"));
+    const pages = cases.map(c => {
+      const tex = source(c);
+      const [, preamble, body] = tex.match(/^([\s\S]*?)\\begin\{document\}([\s\S]*?)\\end\{document\}/);
+      const [setup] = preamble.match(compatKey);
+      return String.raw`\begingroup
+        ${setup}
+        \typeout{TITLE-COMPAT: \pgfkeysvalueof{/pgfplots/compat/current}}
+        ${body}\endgroup`;
+    });
+    const doc = String.raw`\documentclass[multi=tikzpicture,border=2pt]{standalone}
+      \usepackage{pgfplots}\begin{document}${pages.join("\n")}\end{document}`;
     writeFileSync(join(dir, "titles.tex"), doc);
     execFileSync(process.env.QA_LATEX_ENGINE || "pdflatex", ["-halt-on-error", "-no-shell-escape",
       "-interaction=nonstopmode", "titles.tex"], { cwd: dir });
+    const log = readFileSync(join(dir, "titles.log"), "utf8");
+    assert.deepEqual([...log.matchAll(/^TITLE-COMPAT: (.+)$/gm)].map(m => m[1].trim()),
+      cases.map(c => source(c).match(compatKey)[1]));
     const ink = JSON.parse(execFileSync(process.env.QA_PYTHON || "python3", ["-c", pdfProbe, join(dir, "titles.pdf")],
       { encoding: "utf8" }));
     assert.equal(ink.length, cases.length);
