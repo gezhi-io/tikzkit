@@ -10,7 +10,8 @@ import { samplePgfplotsSurfaceDomain } from "./sampling.js";
 import { errorBarEndpoints, resolvePlotErrorBars } from "./errorBars.js";
 import { applyDomainFilters, compileDomainFilters } from "./domainFilters.js";
 
-export const PGFPLOTS_DEFAULT_ENLARGE_LIMITS = 0.1;
+import { numericLimitPadding, PGFPLOTS_DEFAULT_ENLARGE_LIMITS } from "./enlargeLimits.js";
+export { PGFPLOTS_DEFAULT_ENLARGE_LIMITS };
 export const PGFPLOTS_DEFAULT_FUNCTION_DOMAIN = "-5:5";
 
 export function computeAxisRanges(axisOptions, addplots, { enlargeZ = true, ...options } = {}) {
@@ -519,32 +520,7 @@ function enlargeLogRange(options, axis, min, max, explicitMin, explicitMax) {
     else if ((key === "axis lines" || key === `axis ${axis} line` || key === "axis") &&
       isNonBoxedAxisLineValue(normalizeAxisLineValue(value))) setting = false;
   }
-  let lower = false, upper = false, relative = PGFPLOTS_DEFAULT_ENLARGE_LIMITS, absolute = null;
-  const list = String(setting).trim().replace(/^\{([\s\S]*)\}$/, "$1");
-  // @enlargelimits/rel and /abs enable both sides; /value and /abs value
-  // change the magnitude only. Replay the keys in source order.
-  for (const token of splitTopLevel(list, ",")) {
-    for (const [key, value] of Object.entries(parseOptions(token))) {
-      switch (key) {
-        case "auto": lower = !explicitMin; upper = !explicitMax; break;
-        case "true": lower = upper = true; break;
-        case "false": case "off": case "none": lower = upper = false; break;
-        case "lower": lower = true; upper = false; break;
-        case "upper": lower = false; upper = true; break;
-        case "rel": case "value":
-          if (key === "rel") lower = upper = true;
-          relative = axisNumber(value, NaN); absolute = null;
-          break;
-        case "abs": case "abs value":
-          if (key === "abs") lower = upper = true;
-          // Physical TeX dimensions belong to the later figure-sizing phase.
-          absolute = axisNumber(value, NaN);
-          break;
-        default:
-          lower = upper = true; relative = axisNumber(key, NaN); absolute = null;
-      }
-    }
-  }
+  const { lower, upper, relative, absolute } = numericLimitPadding(setting, explicitMin, explicitMax);
   if (!lower && !upper) return [min, max];
   // pgfplots@enlarge@limit@for subtracts the transformed limits in pt,
   // multiplies that original span as a TeX dimension, and ignores <= .001pt.

@@ -23,6 +23,10 @@ import { nativeMathGroups } from "./helpers/native-math-svg.js";
 const pt = 2.54 / 72.27;
 const number = value => String(Math.round(value * 1e6) / 1e6);
 const point = (x, y) => `(${number(x)},${number(y)})`;
+function nearPt(cm, expected, label, tolerance = 0.04) {
+  assert.ok(Math.abs(cm / pt - expected) < tolerance,
+    `${label}: got ${cm / pt}pt, expected ${expected}pt (+/- ${tolerance}pt)`);
+}
 
 test("plain addplot table entries receive the native default color-cycle marks", () => {
   const plots = applyPgfplotsCycleStyles([
@@ -224,8 +228,8 @@ test("default scaled ticks extract a shared power of ten for large values", () =
   assert.ok(scaleLabel.includes(`at ${point(0, 3 + 1.55 * pt)}`));
 });
 
-test("middle-axis y scale labels sit above and outside the left tick labels", () => {
-  const options = { "axis x line": "middle", "axis y line": "middle", ytick: "{0,10000000,20000000}" };
+test("compat 1.3 middle-axis y scale labels sit above and outside the left tick labels", () => {
+  const options = { compat: "1.3", "axis x line": "middle", "axis y line": "middle", ytick: "{0,10000000,20000000}" };
   const ranges = { xMin: 0, xMax: 1, yMin: 0, yMax: 20000000 };
   const geometry = {
     origin: { x: 0, y: 0 },
@@ -255,7 +259,7 @@ test("middle-axis left y tick labels retain their TeX layout bounding boxes", ()
   assert.ok(commands.some((command) => command.includes("axis tick label") && command.includes("tikzkit layout bbox")));
 });
 
-test("explicit middle axes reserve scaled-y description space before y-only enlargement", () => {
+test("a scaled y label and y-only enlargement do not shrink an explicit middle-axis box", () => {
   const geometry = createAxisGeometry(
     {
       "axis x line": "middle",
@@ -271,8 +275,11 @@ test("explicit middle axes reserve scaled-y description space before y-only enla
     { xMin: 0, xMax: 2150, yMin: 0, yMax: 20000000 }
   );
 
-  assert.ok(Math.abs(geometry.width - 13.369) < 0.001);
-  assert.ok(Math.abs(geometry.height - 5.328) < 0.001);
+  // TeX's current axis.north east minus current axis.south west, in pt.
+  nearPt(geometry.width, 381.791, "primary width");
+  nearPt(geometry.height, 182.620, "primary height");
+  assert.equal(geometry.transformRanges.yMin, -2000000);
+  assert.equal(geometry.transformRanges.yMax, 22000000);
 });
 
 test("middle-axis layout measures grouped numeric tick labels instead of using the text fallback margin", () => {
@@ -365,7 +372,7 @@ test("PGFPlots tick label styles preserve separators, rotation, anchors, and nes
   assert.ok(commands.every((command) => !command.includes(String.raw`\cdot 10^{4}`)));
 });
 
-test("axis-specific middle-axis enlargement keeps data scale separate from line extensions", () => {
+test("explicit middle-axis y enlargement maps data and descriptions into the same final frame", () => {
   const options = {
     "axis x line": "middle",
     "axis y line": "middle",
@@ -381,12 +388,15 @@ test("axis-specific middle-axis enlargement keeps data scale separate from line 
   const ranges = { xMin: 1986, xMax: 2014, yMin: 0, yMax: 26000 };
   const geometry = createAxisGeometry(options, ranges);
 
-  assert.deepEqual(geometry.transformRanges, { ...ranges, zMin: 0, zMax: 1 });
-  assert.deepEqual(geometry.lineRanges, { xMin: 1986, xMax: 2014, yMin: -2600, yMax: 28600, zMin: 0, zMax: 1 });
-  assert.equal(geometry.mapPoint({ x: 1986, y: 0 }).y, 0);
-  assert.ok(Math.abs(geometry.mapPoint({ x: 1986, y: 26000 }).y - geometry.height) < 1e-9);
-  assert.ok(Math.abs(geometry.height - (8 - 45 / 28.45274) / 1.2) < 0.01);
-  assert.ok(Math.abs(geometry.mapAxisDescriptionPoint({ x: 0.5, y: 1 }).y - geometry.mapPoint({ x: 1986, y: 28600 }).y) < 1e-9);
+  const { xMin, xMax, yMin, yMax } = geometry.transformRanges;
+  assert.deepEqual([xMin, xMax, yMin, yMax], [1986, 2014, -2600, 28600]);
+  const sw = geometry.mapAxisDescriptionPoint({ x: 0, y: 0 });
+  const ne = geometry.mapAxisDescriptionPoint({ x: 1, y: 1 });
+  nearPt(ne.x - sw.x, 381.791, "frame width");
+  nearPt(ne.y - sw.y, 182.624, "frame height");
+  nearPt(geometry.mapPoint({ x: 1986, y: 0 }).y - sw.y, 15.219, "origin above frame bottom");
+  nearPt(geometry.mapPoint({ x: 2014, y: 26000 }).y - sw.y, 167.404, "raw upper limit");
+  nearPt(geometry.mapPoint({ x: 2014, y: 28600 }).y - ne.y, 0, "enlarged upper limit");
 });
 
 test("numeric boxed-axis enlargement expands both transform bounds by the requested fraction", () => {
@@ -457,12 +467,23 @@ test("csv two-axis fixture renders all four series and the overlaid right axis",
   assert.ok(labels.includes("linear probing"));
   assert.ok(labels.includes("quadratic probing"));
   assert.ok(labels.includes("300"), "expected the overlaid right-axis tick labels");
+  const scale = result.ir.items.find(i => i.type === "textNode" && i.text === String.raw`$\cdot 10^{7}$`);
+  const northWest = result.ir.items.find(i => i.subtype === "axis-line" &&
+    i.commands[0].x === i.commands[1].x)?.commands[1];
+  assert.ok(scale && northWest, "legacy y multiplier and primary frame corner");
+  // Native southwest / northeast include 0.2pt outer sep, unlike the text box.
+  nearPt(scale.x - northWest.x, 8.832, "multiplier center right of northwest");
+  nearPt(scale.y - northWest.y, 7.269, "multiplier center above northwest");
+  nearPt(scale.nodeLayoutWidth, 17.664 - 0.4, "multiplier width");
+  nearPt(scale.nodeLayoutHeight, 8.540 - 0.4, "multiplier height");
+  const viewBox = result.svg.match(/\bviewBox="([^"]+)"/)[1].split(/\s+/).map(Number);
+  nearPt(-viewBox[1] / 100 - northWest.y, 11.339, "picture top above northwest");
   assert.match(result.svg, /tikz-arrow-tip tikz-arrow-stealth/);
   assert.match(result.svg, /fill=\"rgb\(0 0 204\)\"/);
   assert.match(result.svg, /fill=\"rgb\(204 0 0\)\"/);
 });
 
-test("csv two-axis fixture shares the primary plot box with its hidden-x right-axis overlay", () => {
+test("CSV axes have their own native physical spans, registered y zeroes, and 50-unit right ticks", () => {
   const source = readFileSync("test/fixtures/examples/latex-examples/csv-line-plot-two-axes.tex", "utf8");
   const resourceRoot = "test/fixtures/examples/resources/csv-line-plot-two-axes";
   const result = tikzToSvg(source, {
@@ -470,38 +491,39 @@ test("csv two-axis fixture shares the primary plot box with its hidden-x right-a
     mathRenderer: "svg-text",
     pgfplotsTableResolver: (name) => readFileSync(`${resourceRoot}/${name}`, "utf8")
   });
-  const primary = createAxisGeometry(
-    {
-      "axis x line": "middle",
-      "axis y line": "middle",
-      width: "15cm",
-      height: "8cm",
-      xmin: "0",
-      xmax: "2150",
-      ymin: "0",
-      ymax: "20000000",
-      "enlarge y limits": "true"
-    },
-    { xMin: 0, xMax: 2150, yMin: 0, yMax: 20000000 }
-  );
-  const rightAxisFrame = result.ir.items.find((item) =>
-    item.type === "path"
-      && item.subtype === "axis-frame"
-      && item.commands?.length === 2
-      && Math.abs(item.commands[0]?.x - primary.width) < 1e-3
-  );
-  const overlayBounds = result.ir.items.find((item) =>
-    item.type === "path"
-      && item.subtype === "axis-frame"
-      && item.commands?.length === 5
-      && Math.abs(item.commands[1]?.x - primary.width) > 0.01
-      && item.commands[2]?.y > primary.height
-  );
+  assert.deepEqual(result.diagnostics, []);
+  const items = result.ir.items;
+  const strokes = subtype => items.filter(i => i.subtype === subtype && i.style.stroke !== "none")
+    .map(i => i.commands);
+  const middle = strokes("axis-line");
+  const horiz = middle.find(([a, b]) => a.y === b.y);
+  const vert = middle.find(([a, b]) => a.x === b.x);
+  const right = strokes("axis-frame").find(([a, b]) => a.x === b.x);
+  assert.ok(horiz && vert && right, "expected the three painted axis lines");
+  nearPt(horiz[1].x - horiz[0].x, 381.791, "primary width");
+  nearPt(vert[1].y - vert[0].y, 182.620, "primary height");
+  nearPt(right[0].x - vert[0].x, 381.792, "right edge from common left edge");
+  nearPt(right[1].y - right[0].y, 182.621, "right height");
+  nearPt(right[0].y - vert[0].y, 0, "frame bottoms");
+  nearPt(horiz[0].y - vert[0].y, 15.219, "primary zero above frame bottom");
 
-  assert.ok(rightAxisFrame, "expected a right-side axis frame aligned with the primary plot box");
-  assert.ok(Math.abs(rightAxisFrame.commands[0].y) < 1e-9);
-  assert.ok(Math.abs(rightAxisFrame.commands[1].y - primary.height) < 1e-3);
-  assert.ok(overlayBounds, "expected the right axis to retain its own PGFPlots layout bounds");
+  const ticks = [0, 50, 100, 150, 200, 250, 300];
+  const rightLabels = items.filter(i => i.type === "textNode" && i.x > right[0].x && /^\d+$/.test(i.text));
+  assert.deepEqual(rightLabels.map(i => Number(i.text)), ticks);
+  const rightTicks = strokes("axis-tick").filter(([a, b]) => a.x === right[0].x && a.y === b.y);
+  assert.equal(rightTicks.length, ticks.length);
+  for (const [i, value] of ticks.entries()) {
+    nearPt(rightTicks[i][0].y - right[0].y, (value + 29.9) / 358.8 * 182.621, `right tick ${value}`);
+  }
+  nearPt(rightTicks[0][0].y - horiz[0].y, 0, "right and primary y zeroes");
+  const series = strokes("axis-plot");
+  assert.equal(series.length, 4);
+  const first = series[3][0], last = series[3].at(-1);
+  nearPt(first.y - horiz[0].y, 0, "first mirrored quadratic sample (y=0)");
+  // quadraticProbing.csv spans 1.39 to 2138.02 seconds, not zero to xmax.
+  const dx = (last.x - first.x) / (2138.02 - 1.39);
+  nearPt(first.x - 1.39 * dx - vert[0].x, 31.611, "secondary data origin from common left edge");
+  nearPt(dx * (2351.696 + 212.286), 381.792, "secondary width from its own data scale");
 });
 
 test("KIT students CSV fixture renders three series with native tick and legend policies", () => {

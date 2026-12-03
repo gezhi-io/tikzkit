@@ -15,6 +15,7 @@ import { parseOptions, splitTopLevel } from "../engine/options.js";
 import { measurePlainTextTeXBoxPt } from "../tikz/textMetrics.js";
 import { createDataToCanvasTransform } from "./transformDataToCanvas.js";
 import { axisNumberList } from "./coordinates.js";
+import { numericLimitPadding } from "./enlargeLimits.js";
 import { formatAxisTickLabel, roundAxis, roundAxisRange } from "./format.js";
 import { isLogAxis, scaleAxisValue } from "./ranges.js";
 import { axisLogBase } from "./logAxis.js";
@@ -112,13 +113,9 @@ export function createAxisGeometry(axisOptions = {}, ranges = {}) {
     if (is3dSurface || unitRatio || !axisOptions["pgfplots explicit " + axis + " unit"] || isLogAxis(axisOptions, axis)) return fallback;
     return axisUnitDimension(axisOptions[axis], transformRanges[axis + "Max"] - transformRanges[axis + "Min"]) ?? fallback;
   };
-  const localWidth = fixedSpan("x", plotArea.width) * scale;
-  const localHeight = fixedSpan("y", plotArea.height) * scale;
-  const localOrigin = parseAxisAt(axisOptions.at);
-  const inheritedPlotBox = pgfplotsInheritedPlotBox(axisOptions);
-  let width = inheritedPlotBox?.width ?? localWidth;
-  let height = inheritedPlotBox?.height ?? localHeight;
-  const nativeProjection = is3dSurface && !isTopViewSurface && !inheritedPlotBox && usesNative3DScaling(axisOptions)
+  let width = fixedSpan("x", plotArea.width) * scale;
+  let height = fixedSpan("y", plotArea.height) * scale;
+  const nativeProjection = is3dSurface && !isTopViewSurface && usesNative3DScaling(axisOptions)
     ? createNative3DProjection({
       options: axisOptions,
       view: parsePgfplotsView(axisOptions.view), ratio: parsePgfplotsPlotBoxRatio(axisOptions["plot box ratio"]),
@@ -132,15 +129,15 @@ export function createAxisGeometry(axisOptions = {}, ranges = {}) {
   // stretch a 3D plot box to the requested width and height. It keeps the
   // three projected unit vectors at one common physical scale;
   // the picture bounds then grow only from the projected box and labels.
-  if (isPgfplots3DUniformUnitsOnly(axisOptions) && !inheritedPlotBox) {
+  if (isPgfplots3DUniformUnitsOnly(axisOptions)) {
     const projected = pgfplots3DProjectedRawBounds(axisOptions, pgfplots3DUnitSpans(ranges));
     width = projected.width * PGFPLOTS_3D_UNIFORM_UNIT_SCALE;
     height = projected.height * PGFPLOTS_3D_UNIFORM_UNIT_SCALE;
   }
-  const origin = inheritedPlotBox?.origin ?? localOrigin;
+  const origin = parseAxisAt(axisOptions.at);
   let margin = nativeProjection ? { left: 0, right: 0, top: 0, bottom: 0 }
     : scaleAxisMargin(axisContainerMargin(axisOptions, { hasExplicitHeight, hasExplicitWidth, ranges, plotArea }), scale);
-  if (isPgfplots3DUniformUnitsOnly(axisOptions) && !inheritedPlotBox) {
+  if (isPgfplots3DUniformUnitsOnly(axisOptions)) {
     // The compact units-only layout has no requested-width reserve. The local
     // PGFPlots SVG retains only the measured tick and description clearance.
     margin = {
@@ -220,9 +217,6 @@ export function createAxisGeometry(axisOptions = {}, ranges = {}) {
     width,
     height,
     origin,
-    // A secondary axis can share the primary data box while its own PGFPlots
-    // layout allocation still participates in the TikZ picture bounding box.
-    layoutBounds: inheritedPlotBox ? { width: localWidth, height: localHeight, origin: localOrigin } : null,
     margin,
     ranges,
     transformRanges,
@@ -262,17 +256,6 @@ function createAxisDescriptionBounds(lineRanges = {}, mapPoint) {
   const bottom = Math.min(...ys);
   const top = Math.max(...ys);
   return { left, right, bottom, top, width: right - left, height: top - bottom };
-}
-
-function pgfplotsInheritedPlotBox(axisOptions = {}) {
-  const box = axisOptions["tikzkit pgfplots inherited plot box"];
-  if (!box || typeof box !== "object") return null;
-  const width = Number(box.width);
-  const height = Number(box.height);
-  const x = Number(box.origin?.x);
-  const y = Number(box.origin?.y);
-  if (![width, height, x, y].every(Number.isFinite) || width <= 0 || height <= 0) return null;
-  return { width, height, origin: { x, y } };
 }
 
 function axisDirectionSign(raw) {
@@ -406,6 +389,12 @@ function axisPlotAreaSize(axisOptions, requestedWidth, requestedHeight, options 
     };
   }
   if (isMiddleAxis(axisOptions)) {
+    if (usesBoundedMiddleFrame(axisOptions)) {
+      // PGF fits the enlarged numeric interval into the requested physical
+      // rectangle. A second axis computes its own rectangle by the same rule.
+      return options.plotBoxAlreadyLabelAdjusted ? { width: requestedWidth, height: requestedHeight }
+        : pgfplotsAxisTargetBox(axisOptions, requestedWidth, requestedHeight);
+    }
     const target = { width: requestedWidth, height: requestedHeight };
     const tightBounds = middleAxisUsesTightBounds(axisOptions);
     const usesDefaultEnlargedReserve =
@@ -922,11 +911,14 @@ function projectedMiddleAxisRanges(axisOptions = {}, ranges = {}, options = {}) 
     zMin: Number.isFinite(Number(ranges.zMin)) ? Number(ranges.zMin) : 0,
     zMax: Number.isFinite(Number(ranges.zMax)) ? Number(ranges.zMax) : 1
   };
-  if (!isMiddleAxis(axisOptions)) {
+  const boundedMiddle = usesBoundedMiddleFrame(axisOptions);
+  if (!isMiddleAxis(axisOptions) || boundedMiddle) {
     for (const axis of ["x", "y"]) {
       if (!axisEnlargeEnabledFor(axisOptions, axis)) continue;
       if (ranges.surveyedLogLimits?.[axis] && !axisOptions["pgfplots 3d surface"] && isLogAxis(axisOptions, axis)) continue;
-      const adjusted = relativeAxisEnlargeRange(axisOptions, axis, result[`${axis}Min`], result[`${axis}Max`]);
+      const min = result[axis + "Min"], max = result[axis + "Max"];
+      const adjusted = boundedMiddle ? boundedMiddleInterval(axisOptions, axis, min, max)
+        : relativeAxisEnlargeRange(axisOptions, axis, min, max);
       result[`${axis}Min`] = adjusted.min;
       result[`${axis}Max`] = adjusted.max;
     }
@@ -946,6 +938,25 @@ function projectedMiddleAxisRanges(axisOptions = {}, ranges = {}, options = {}) 
     result.yMax = adjusted.max;
   }
   return roundTransformRanges(result, axisOptions, ranges);
+}
+
+// These explicit per-direction limits have no outstanding survey-dependent
+// enlargement. Do not apply this shortcut to inferred, log, or projected axes.
+export function usesBoundedMiddleFrame(options) {
+  if (!isMiddleAxis(options) || options["pgfplots 3d surface"] || options["datavis axis label placement"] ||
+      isLogAxis(options, "x") || isLogAxis(options, "y")) return false;
+  const directions = ["x", "y"];
+  return directions.some(axis => hasAxisSpecificEnlargeOption(options, axis)) &&
+    directions.every(axis => !axisEnlargeEnabledFor(options, axis) ||
+      (hasAxisBound(options[axis + "min"]) && hasAxisBound(options[axis + "max"])));
+}
+
+function boundedMiddleInterval(options, axis, min, max) {
+  const raw = options[`enlarge ${axis} limits`] ?? options[`enlarge ${axis} limits*`] ?? options.enlargelimits;
+  const { lower, upper, relative, absolute } = numericLimitPadding(raw, true, true);
+  const pad = absolute ?? relative * (max - min);
+  if (!(pad > 0 && Number.isFinite(pad))) return { min, max };
+  return { min: lower ? min - pad : min, max: upper ? max + pad : max };
 }
 
 function hasAxisSpecificEnlargeOption(axisOptions = {}, axis = "x") {

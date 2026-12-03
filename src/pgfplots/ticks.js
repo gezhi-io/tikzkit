@@ -3,7 +3,7 @@ import { parseOptions } from "../engine/options.js";
 import { axisNumber, axisNumberList } from "./coordinates.js";
 import { pgfplotsRoleFontCommand } from "./fonts.js";
 import { formatAxisPoint, formatAxisTickLabel, joinOptions, roundAxis } from "./format.js";
-import { axisHasExplicitDescriptionPlacement, axisTickLabelNormalExtent, isMiddleAxis } from "./geometry.js";
+import { axisHasExplicitDescriptionPlacement, axisTickLabelNormalExtent, isMiddleAxis, usesBoundedMiddleFrame } from "./geometry.js";
 import { pgfplotsCompatAtLeast, pgfplotsCompatLevel } from "./compat.js";
 import { axisTickLabelStyleOptions, pgfplotsAxisHidden, pgfplotsOptionEnabled, pgfplotsUsesNative2DText } from "./axisOptions.js";
 export { axisTickLabelStyleOptions };
@@ -44,7 +44,7 @@ export function createTickAxisModel(axis, axisOptions = {}, ranges = {}, addplot
   // later, against the enlarged frame, including any empty margins.
   const finalBox = isBoxAxis(axisOptions) &&
     (axisOptions["pgfplots bar category axis"] || addplots.some(plot => plot.matrixSurvey));
-  const limits = finalBox
+  const limits = finalBox || usesBoundedMiddleFrame(axisOptions)
     ? geometry.lineRanges || geometry.transformRanges || ranges : ranges;
   const min = Number(limits[`${axis}Min`]);
   const max = Number(limits[`${axis}Max`]);
@@ -578,6 +578,7 @@ export function axisAutoMajorTickCountForOptions(axisOptions = {}, axis, min, ma
   const spacing = String(axisOptions["max space between ticks"] ?? "35pt").trim();
   const configuredSpacing = parseDimension(Number.isFinite(Number(spacing)) ? `${spacing}pt` : spacing, {});
   const automaticCount = axisAutoMajorTickCount(axis, geometry, fallback, configuredSpacing);
+  if (usesBoundedMiddleFrame(axisOptions)) return Math.max(automaticCount, minimumLinearTickCount(axisOptions));
   const scaledCount = axis === "y" && axisTickScale(axisOptions, "y", [min, max])
     ? Math.min(automaticCount, 6)
     : automaticCount;
@@ -997,6 +998,14 @@ function renderTickScaleLabel(axisOptions, axis, ticks, geometry, lineMode) {
         ? "south east"
         : "south west";
   const font = pgfplotsRoleFontCommand("tick", axisOptions, axisTickLabelFontOption(axisOptions, axis));
+  if (centeredYAxis && !axisOptions["datavis axis label placement"] &&
+      !pgfplotsCompatAtLeast(pgfplotsCompatLevel(axisOptions), "1.3")) {
+    // Legacy "ylabel absolute" keeps its multiplier above-right of the
+    // frame corner, not outside the middle tick labels (the modern style).
+    const corner = geometry.mapAxisDescriptionPoint?.({ x: 0, y: 1 }) ?? { x: origin.x, y: origin.y + height };
+    point = { x: corner.x, y: corner.y + parseDimension("0.3em", {}) };
+    anchor = "south west";
+  }
   if (axis === "y" && isBoxAxis(axisOptions) && pgfplotsUsesNative2DText(axisOptions) &&
     pgfplotsCompatAtLeast(pgfplotsCompatLevel(axisOptions), "1.3")) {
     // yticklabel* cs:1.03,-0.3em is measured from the tick axis itself;

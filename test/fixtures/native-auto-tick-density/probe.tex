@@ -1,0 +1,29 @@
+% Log the installed PGFPlots candidate and filtered lists before label formatting.
+% This probe is a separate compilation; it is never used as the reference PDF.
+\makeatletter
+\def\atqa@value#1#2#3{%
+  \csname ifpgfplots@apply@datatrafo@#1\endcsname
+    \pgfplotscoordmath{#1}{datascaletrafo inverse}{#2}%
+    \expandafter\pgfmathfloattofixed\expandafter{\pgfmathresult}%
+  \else\edef\pgfmathresult{#2}\fi
+  \typeout{AT-VALUE #3 #1 \pgfmathresult}%
+}
+\let\atqa@prepare\pgfplots@prepare@tick@coordlists@for
+\def\pgfplots@prepare@tick@coordlists@for#1#2{%
+  \atqa@prepare{#1}{#2}%
+  \begingroup
+    \typeout{AT-AXIS #1 \csname pgfplotspoint#1axislength\endcsname}%
+    \atqa@value{#1}{\csname pgfplots@#1min\endcsname}{min}%
+    \atqa@value{#1}{\csname pgfplots@#1max\endcsname}{max}%
+    \edef\atqa@list{#2}%
+    \ifx\atqa@list\pgfutil@empty\else
+      \foreach \atqa@v in \atqa@list {\atqa@value{#1}{\atqa@v}{candidate}}%
+    \fi
+    \expandafter\let\expandafter\atqa@list\csname pgfplots@prepared@tick@positions@major@#1\endcsname
+    \pgfplotslistforeach\atqa@list\as\atqa@entry{%
+      \expandafter\pgfplots@prepared@tick@pos@unpack\atqa@entry
+      \atqa@value{#1}{\pgfplots@tick}{prepared}%
+    }%
+  \endgroup
+}
+\makeatother

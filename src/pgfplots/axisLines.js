@@ -5,12 +5,11 @@ import { axisZeroValue } from "./ranges.js";
 import { plotLineWidthOption } from "./plotStyle.js";
 
 export function axisOuterBounds(geometry) {
-  const layout = geometry.layoutBounds || geometry;
   return {
-    minX: layout.origin.x - geometry.margin.left,
-    maxX: layout.origin.x + layout.width + geometry.margin.right,
-    minY: layout.origin.y - geometry.margin.bottom,
-    maxY: layout.origin.y + layout.height + geometry.margin.top
+    minX: geometry.origin.x - geometry.margin.left,
+    maxX: geometry.origin.x + geometry.width + geometry.margin.right,
+    minY: geometry.origin.y - geometry.margin.bottom,
+    maxY: geometry.origin.y + geometry.height + geometry.margin.top
   };
 }
 

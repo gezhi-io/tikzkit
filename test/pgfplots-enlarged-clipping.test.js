@@ -65,6 +65,10 @@ test("cos-fixpoint final SVG preserves the curve portions in the enlarged margin
   assert.deepEqual(result.diagnostics, []);
   const paths = result.ir.items.filter(item => item.subtype === "axis-plot");
   assert.equal(paths.length, 2);
+  const ptPerCm = 72.27 / 2.54;
+  const axes = result.ir.items.filter(item => item.subtype === "axis-line").map(item => item.commands);
+  const vertical = axes.find(([a, b]) => a.x === b.x);
+  const horizontal = axes.find(([a, b]) => a.y === b.y);
   for (const item of paths) {
     const { minX, minY, maxX, maxY } = item.clipRect;
     // A path can pass a lowering-only test yet disappear inside the SVG clip.
@@ -72,11 +76,14 @@ test("cos-fixpoint final SVG preserves the curve portions in the enlarged margin
       assert.ok(point.x >= minX - 0.001 && point.x <= maxX + 0.001, "Endpoint outside the actual x clip");
       assert.ok(point.y >= minY - 0.001 && point.y <= maxY + 0.001, "Endpoint outside the actual y clip");
     }
-    assert.ok(minX < 0 && minY < 0, "The viewport must include the enlarged margins");
+    // MacTeX places the enlarged frame at (0,0), not at the data origin.
+    close(minX * ptPerCm, 0);
+    close(minY * ptPerCm, 0);
+    close((vertical[0].x - minX) * ptPerCm, 24.70387, 0.045);
+    close((horizontal[0].y - minY) * ptPerCm, 91.31013, 0.045);
   }
   // Native probe: width=12cm, height=8cm, each minus PGFPlots' 45pt reserve.
   const box = paths[0].clipRect;
-  const ptPerCm = 72.27 / 2.54;
   close((box.maxX - box.minX) * ptPerCm, 296.43137, 0.08);
   close((box.maxY - box.minY) * ptPerCm, 182.62025, 0.08);
   assert.match(result.svg, /<clipPath\b/);

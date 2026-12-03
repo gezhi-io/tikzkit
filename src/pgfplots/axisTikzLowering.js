@@ -76,7 +76,7 @@ export function renderPgfplotsAxisAsTikz(axisOptions, body, options = {}, diagno
   const declaredColormaps = dependencies.parsePgfplotsColormaps?.(options.pgfplotsStyleOptions?.colormap) || {};
   const axisColormaps = dependencies.parsePgfplotsColormaps?.(preparedAxisOptions.colormap) || {};
   const axisColormapName = Object.keys(axisColormaps)[0] || "";
-  let resolvedAxisOptions = {
+  const resolvedAxisOptions = {
     ...stacked.axisOptions,
     "colormap name": stacked.axisOptions["colormap name"] ?? axisColormapName ?? stacked.axisOptions["colormap name"],
     "pgfplots declared functions": declaredFunctions,
@@ -89,16 +89,6 @@ export function renderPgfplotsAxisAsTikz(axisOptions, body, options = {}, diagno
     "pgfplots 3d surface": has3dPlot,
     "tikzkit pgfplots top view": has3dPlot && isPgfplotsTopView(preparedAxisOptions)
   };
-  const inheritedPlotBox = inheritedPgfplotsOverlayPlotBox(
-    resolvedAxisOptions,
-    options.__tikzkitPgfplotsAxisLayoutState
-  );
-  if (inheritedPlotBox) {
-    resolvedAxisOptions = {
-      ...resolvedAxisOptions,
-      "tikzkit pgfplots inherited plot box": inheritedPlotBox
-    };
-  }
   if (!has3dPlot) addplots = sampleFunctionBars(addplots, resolvedAxisOptions, options);
   addplots = applyPgfplotsConstantScatterColors(addplots, resolvedAxisOptions);
   if (Object.keys(options.plotMarkDeclarations || {}).length) {
@@ -136,11 +126,6 @@ export function renderPgfplotsAxisAsTikz(axisOptions, body, options = {}, diagno
     };
   }
   const geometry = createAxisGeometry(resolvedAxisOptions, ranges);
-  rememberPgfplotsPrimaryAxis(
-    resolvedAxisOptions,
-    geometry,
-    options.__tikzkitPgfplotsAxisLayoutState
-  );
   const axisModel = createAxisModel({
     axisOptions: resolvedAxisOptions,
     addplots,
@@ -285,55 +270,6 @@ export function renderPgfplotsAxisAsTikz(axisOptions, body, options = {}, diagno
   return scopeOptions
     ? `\n;{[${scopeOptions}]\n${bodyText}\n}\n`
     : `\n${bodyText}\n`;
-}
-
-function inheritedPgfplotsOverlayPlotBox(axisOptions = {}, layoutState) {
-  const primary = layoutState?.primaryAxis;
-  if (!primary || !isRightYAxisOverlay(axisOptions) || hasExplicitAxisPlacement(axisOptions)) return null;
-  if (!hasMatchingAxisDimensions(axisOptions, primary.dimensions)) return null;
-  return {
-    origin: { ...primary.origin },
-    width: primary.width,
-    height: primary.height
-  };
-}
-
-function rememberPgfplotsPrimaryAxis(axisOptions = {}, geometry = {}, layoutState) {
-  if (!layoutState || isAxisHidden(axisOptions, "x") || isAxisHidden(axisOptions, "y")) return;
-  if (![geometry.width, geometry.height, geometry.origin?.x, geometry.origin?.y].every(Number.isFinite)) return;
-  layoutState.primaryAxis = {
-    origin: { ...geometry.origin },
-    width: geometry.width,
-    height: geometry.height,
-    dimensions: { width: axisOptions.width, height: axisOptions.height }
-  };
-}
-
-function isRightYAxisOverlay(axisOptions = {}) {
-  const side = String(axisOptions["axis y line*"] ?? axisOptions["axis y line"] ?? "").trim().toLowerCase();
-  return isAxisHidden(axisOptions, "x") && side === "right";
-}
-
-function isAxisHidden(axisOptions = {}, axis) {
-  return isEnabled(axisOptions["hide axis"]) || isEnabled(axisOptions.hide) || isEnabled(axisOptions[`hide ${axis} axis`]);
-}
-
-function hasExplicitAxisPlacement(axisOptions = {}) {
-  const value = axisOptions.at;
-  return value !== undefined && value !== null && String(value).trim() !== "";
-}
-
-function hasMatchingAxisDimensions(axisOptions = {}, dimensions = {}) {
-  return ["width", "height"].every((key) => normalizeAxisDimension(axisOptions[key]) === normalizeAxisDimension(dimensions[key]));
-}
-
-function normalizeAxisDimension(value) {
-  return String(value ?? "").replace(/\s+/g, "").toLowerCase();
-}
-
-function isEnabled(value) {
-  if (value === undefined || value === null || value === false) return false;
-  return !["false", "0", "none", "off", "no"].includes(String(value).trim().toLowerCase());
 }
 
 function createAxisReplayModel(axisModel = {}) {
