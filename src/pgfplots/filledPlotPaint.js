@@ -5,9 +5,9 @@ import { isPlotColorToken, plotLineWidthOption } from "./plotStyle.js";
 // The bar handler builds rectangles. TikZ, not the handler, decides whether
 // to stroke or fill them. A color changes both inks without enabling a fill;
 // a bare draw/fill enables that action without replacing its current ink.
-export function filledPlotPaint(options = {}, axis = {}, { legendDraw = false } = {}) {
-  let stroke = options["pgfplots cycle color"] || "black", fill = stroke;
-  let currentColor = stroke;
+export function filledPlotPaint(options = {}, axis = {}, { legendDraw = false, inherited } = {}) {
+  let currentColor = options["pgfplots cycle color"] || inherited?.currentColor || "black";
+  let stroke = inherited?.stroke ?? currentColor, fill = inherited?.fill ?? currentColor;
   let pattern;
   let draw = true, filled = false, drawOpacity, fillOpacity;
   let width = plotLineWidthOption(axis), dash = "", cap = "", join = "";

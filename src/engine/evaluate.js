@@ -39,6 +39,7 @@ import {
   plotMarkLocalOptions,
   plotMarkGeometryCommands,
   splitFillPlotMarkGeometry,
+  splitPlotMarkColor,
   textPlotMarkModel,
   textPlotMarkNodeOptions,
   transformPlotMarkCommands
@@ -16626,14 +16627,14 @@ function buildPlotMark(point, mark, pathStyle = {}, markOptions = {}, env = {}) 
     ...lineStyle,
     fill: pathStyle.fill && pathStyle.fill !== "none" ? pathStyle.fill : markColor
   };
-  const finalize = (item) => ({
+  const finalize = (item, hints = localStyleHints) => ({
     // The stock marks use pgfusepathq..., which bypasses pen-width bounds.
     includeStrokeBounds: false,
     ...item,
     commands: transformPlotMarkCommands(item.commands, point, localOptions, env.variables || {}),
-    style: applyPlotMarkLocalStyle(item.style, localStyleHints)
+    style: applyPlotMarkLocalStyle(item.style, hints)
   });
-  const finalizeItems = (items) => items.map(finalize);
+  const finalizeItems = (items) => items.map(item => finalize(item));
 
   const customOperations = customPlotMarkOperations(
     kind,
@@ -16656,66 +16657,30 @@ function buildPlotMark(point, mark, pathStyle = {}, markOptions = {}, env = {}) 
     })));
   }
 
-  if (kind === "halfcircle" || kind === "halfcircle*") {
-    const stroke = pathStyle.stroke || "black";
-    const lowerFill = plotSplitMarkColor(effectiveMarkOptions);
-    const outline = {
-      type: "path",
-      shape: "plot-mark",
-      mark: kind,
-      commands: kind === "halfcircle"
-        ? [
-            { type: "moveTo", x: roundNumber(point.x - size), y: roundNumber(point.y) },
-            { type: "lineTo", x: roundNumber(point.x + size), y: roundNumber(point.y) },
-            ...circleToPath(point.x, point.y, size)
-          ]
-        : circleToPath(point.x, point.y, size),
-      style: { stroke, fill: "none", lineWidth: pathStyle.lineWidth || 1 }
-    };
-    const items = [];
-    if (kind === "halfcircle*") {
-      items.push({
-        type: "path",
-        shape: "plot-mark-fill",
-        mark: kind,
-        commands: plotHalfCirclePath(point, size, "upper"),
-        style: { stroke: "none", fill: pathStyle.fill && pathStyle.fill !== "none" ? pathStyle.fill : stroke, lineWidth: 0 }
-      });
-    }
-    if (lowerFill) {
-      items.push({
-        type: "path",
-        shape: "plot-mark-fill",
-        mark: kind,
-        commands: plotHalfCirclePath(point, size, "lower"),
-        style: { stroke: "none", fill: lowerFill, lineWidth: 0 }
-      });
-    }
-    return finalizeItems([...items, outline]);
-  }
-
   const splitGeometry = splitFillPlotMarkGeometry(kind, size);
   if (splitGeometry) {
-    const stroke = pathStyle.stroke || "black";
-    const primaryFill = pathStyle.fill && pathStyle.fill !== "none" ? pathStyle.fill : stroke;
-    const secondaryFill = plotSplitMarkColor(effectiveMarkOptions);
-    const fillItem = (geometry, fill) => ({
+    // These PGF declarations choose fill/stroke actions themselves. In
+    // particular the secondary fill temporarily replaces the current fill ink.
+    const inks = normalizeOptions("path", {
+      "tikzkit stroke ink": env.pathInk?.stroke ?? pathStyle.stroke ?? "black",
+      "tikzkit fill ink": env.pathInk?.fill ?? filledStyle.fill,
+      ...localOptions
+    }, env);
+    const currentColor = inks.semantic["tikzkit current color"] ?? env.pathInk?.current ?? "black";
+    const secondary = splitPlotMarkColor(markOptions, localOptions, currentColor);
+    const drawPart = (geometry, fill, stroke) => finalize({
       type: "path",
-      shape: "plot-mark-fill",
+      shape: stroke ? "plot-mark" : "plot-mark-fill",
       mark: kind,
       commands: plotMarkGeometryCommands(geometry, point),
-      style: { stroke: "none", fill, lineWidth: 0 }
-    });
-    const items = [fillItem(splitGeometry.primary, primaryFill)];
-    if (secondaryFill) items.push(fillItem(splitGeometry.secondary, secondaryFill));
-    items.push({
-      type: "path",
-      shape: "plot-mark",
-      mark: kind,
-      commands: plotMarkGeometryCommands(splitGeometry.outline, point),
-      style: { stroke, fill: "none", lineWidth: pathStyle.lineWidth || 1 }
-    });
-    return finalizeItems(items);
+      style: { ...pathStyle, stroke: stroke || "none", fill: fill || "none",
+        lineWidth: stroke ? pathStyle.lineWidth : 0 }
+    }, { ...localStyleHints, fill: fill || "none", stroke: stroke || "none" });
+    const items = [];
+    if (splitGeometry.primary) items.push(drawPart(splitGeometry.primary, inks.fillInk, null));
+    if (secondary) items.push(drawPart(splitGeometry.secondary, normalizeColor(secondary), null));
+    items.push(drawPart(splitGeometry.outline, null, inks.strokeInk));
+    return items;
   }
 
   if (kind === "*" || kind === "." || kind === "o") {
@@ -16859,43 +16824,6 @@ function buildPlotMark(point, mark, pathStyle = {}, markOptions = {}, env = {}) 
     ],
     style: lineStyle
   });
-}
-
-function plotSplitMarkColor(markOptions = {}) {
-  const raw = markOptions["mark color"];
-  if (raw !== undefined && raw !== null && raw !== true) {
-    const color = normalizeColor(String(raw));
-    return color === "none" ? null : color;
-  }
-  // PGF's /pgf/mark color default is white for half-filled plot marks.
-  return "white";
-}
-
-function plotHalfCirclePath(point, size, half) {
-  const k = 0.5522847498307936;
-  const cubic = (x1, y1, x2, y2, x, y) => ({
-    type: "curveTo",
-    x1: roundNumber(x1),
-    y1: roundNumber(y1),
-    x2: roundNumber(x2),
-    y2: roundNumber(y2),
-    x: roundNumber(x),
-    y: roundNumber(y)
-  });
-  if (half === "upper") {
-    return [
-      { type: "moveTo", x: roundNumber(point.x + size), y: roundNumber(point.y) },
-      cubic(point.x + size, point.y - k * size, point.x + k * size, point.y - size, point.x, point.y - size),
-      cubic(point.x - k * size, point.y - size, point.x - size, point.y - k * size, point.x - size, point.y),
-      { type: "closePath" }
-    ];
-  }
-  return [
-    { type: "moveTo", x: roundNumber(point.x - size), y: roundNumber(point.y) },
-    cubic(point.x - size, point.y + k * size, point.x - k * size, point.y + size, point.x, point.y + size),
-    cubic(point.x + k * size, point.y + size, point.x + size, point.y + k * size, point.x + size, point.y),
-    { type: "closePath" }
-  ];
 }
 
 function applyPlotMarkLocalStyle(style = {}, hints = {}) {

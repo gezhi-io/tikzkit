@@ -1,0 +1,21 @@
+\documentclass[border=2pt]{standalone}
+\usepackage{tikz}
+\usetikzlibrary{plotmarks}
+\begin{document}
+\begin{tikzpicture}
+  \path[use as bounding box] (-.9,-1.1) rectangle (7.3,1.1);
+  \fill[gray!20] (-.7,-.65) rectangle (7,.65);
+  \draw[blue,mark size=8pt,mark color=orange,
+    mark options={rotate=30,xscale=1.65,yscale=.7,xslant=.4,line width=.8pt}]
+    plot[mark=halfcircle] coordinates {(0,0)};
+  \draw[teal,fill=red,mark size=8pt,mark color=blue,
+    mark options={yslant=.35,xscale=-1.4,yscale=.85,rotate=-20,line width=1.2pt}]
+    plot[mark=halfcircle*] coordinates {(2.1,0)};
+  \draw[blue,mark size=7pt,mark color=none,
+    mark options={draw=violet,line width=1.15pt,rotate=-40,xscale=1.4,yscale=.65}]
+    plot[mark=halfcircle] coordinates {(4.2,0)};
+  \draw[red,fill=orange,mark size=9pt,mark color=none,
+    mark options={draw=teal,line width=.6pt,xscale=-1,yslant=.55}]
+    plot[mark=halfcircle*] coordinates {(6.3,0)};
+\end{tikzpicture}
+\end{document}

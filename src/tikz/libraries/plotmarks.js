@@ -6,7 +6,7 @@ export const tikzLibrary = {
   "status": "partial",
   "localDoc": "/usr/local/texlive/2025/texmf-dist/doc/generic/pgf/pgfmanual-en-tikz-plots.tex",
   "implementedBy": "src/tikz/libraries/plotmarks.js:parsePgfPlotMarkDeclaration/collectPgfPlotMarkDeclarations/customPlotMarkOperations/placePlotMarkCommands/plotMarkLocalOptions/transformPlotMarkCommands/textPlotMarkModel/textPlotMarkNodeOptions/basicPlotMarkGeometry/splitFillPlotMarkGeometry/placePlotMarkGeometry/plotMarkGeometryCommands + src/frontend/parser.js + src/frontend/latex-shell.js + src/pgfplots/axisTikzLowering.js + src/pgfplots/marks.js:renderPlotMark + src/engine/evaluate.js:addPlotMarkItems/buildPlotMark + src/pgf/plotMarkSelection.js:createPlotMarkSelector",
-  "localSourceReviewed": "/usr/local/texlive/2025/texmf-dist/tex/generic/pgf/libraries/pgflibraryplothandlers.code.tex; /usr/local/texlive/2025/texmf-dist/tex/generic/pgf/libraries/pgflibraryplotmarks.code.tex; /usr/local/texlive/2025/texmf-dist/doc/generic/pgf/pgfmanual-en-library-plot-handlers.tex; /usr/local/texlive/2025/texmf-dist/doc/generic/pgf/pgfmanual-en-tikz-plots.tex; /usr/local/texlive/2025/texmf-dist/tex/generic/pgf/frontendlayer/tikz/tikz.code.tex; /usr/local/texlive/2025/texmf-dist/tex/generic/pgfplots/pgfplots.markers.code.tex; /usr/local/texlive/2025/texmf-dist/tex/generic/pgf/utilities/pgffor.code.tex",
+  "localSourceReviewed": "/usr/local/texlive/2025/texmf-dist/tex/generic/pgf/libraries/pgflibraryplothandlers.code.tex; /usr/local/texlive/2025/texmf-dist/tex/generic/pgf/libraries/pgflibraryplotmarks.code.tex; /usr/local/texlive/2025/texmf-dist/doc/generic/pgf/pgfmanual-en-library-plot-handlers.tex; /usr/local/texlive/2025/texmf-dist/doc/generic/pgf/pgfmanual-en-tikz-plots.tex; /usr/local/texlive/2025/texmf-dist/tex/generic/pgf/frontendlayer/tikz/tikz.code.tex; /usr/local/texlive/2025/texmf-dist/tex/generic/pgfplots/pgfplots.markers.code.tex; /usr/local/texlive/2025/texmf-dist/tex/generic/pgf/utilities/pgffor.code.tex; /usr/local/texlive/2025/texmf-dist/tex/generic/pgf/basiclayer/pgfcorepathconstruct.code.tex; /usr/local/texlive/2025/texmf-dist/tex/generic/pgf/basiclayer/pgfcoretransformations.code.tex; /usr/local/texlive/2025/texmf-dist/doc/generic/pgf/pgfmanual-en-library-plot-marks.tex",
   "features": [
     "mark=x",
     "mark=+",
@@ -17,7 +17,7 @@ export const tikzLibrary = {
     "oplus/otimes open and filled marks",
     "vertical and horizontal bar marks",
     "mark size",
-    "mark=halfcircle / halfcircle*",
+    "mark=halfcircle / halfcircle*: mark-local affine transforms of the fills, rim and unstarred diameter",
     "mark=halfdiamond* / halfsquare* / halfsquare right* / halfsquare left*",
     "mark=heart",
     "mark=text / text mark / text mark style / text mark as node",
@@ -36,7 +36,7 @@ export const tikzLibrary = {
     "oplus/otimes open and filled marks",
     "vertical and horizontal bar marks",
     "mark size",
-    "mark=halfcircle / halfcircle*",
+    "mark=halfcircle / halfcircle*: mark-local affine transforms of the fills, rim and unstarred diameter",
     "mark=halfdiamond* / halfsquare* / halfsquare right* / halfsquare left*",
     "mark=heart",
     "mark=text / text mark / text mark style / text mark as node",
@@ -45,7 +45,7 @@ export const tikzLibrary = {
     "mark scale/xscale/yscale/rotate/xshift/yshift/xslant/yslant",
     "custom \\pgfdeclareplotmark path declarations in TikZ and PGFPlots"
   ],
-  "notes": "Native marker selection: mark repeat and mark phase count points per stream; mark indices uses a numeric foreach list and the same offset counter without a periodic reset. Marks are separate from the connecting curve. Source and browser comparison: docs/qa/2026-11-26-plot-mark-selection.md. Reviewed locally on 2026-09-06 against pgflibraryplothandlers.code.tex, pgflibraryplotmarks.code.tex, pgfmanual-en-library-plot-handlers.tex, pgfmanual-en-tikz-plots.tex, tikz.code.tex, pgfcoretransformations.code.tex, pgfplots.markers.code.tex, and pgfmanual-en-library-plot-marks.tex. Shared geometry covers the source-defined asterisk, five-ray star, 10-pointed star, oplus/otimes, vertical/horizontal bar, square, triangle, 0.75-width diamond, pentagon, split marks, and heart paths. Text marks preserve arbitrary TeX content and current color. General marks resolve local paint and ordered transforms in direct TikZ and PGFPlots, including legends. Custom \\pgfdeclareplotmark names now register and execute a bounded PGF path vocabulary: move/line/cubic/circle/ellipse/rectangle/close, origin/cartesian/polar/add/diff/scale points, \\pgfplotmarksize scalar products, and stroke/fill/fillstroke actions. Arbitrary TeX programs, conditionals, register assignments, clipping, low-level transform/color/line-state commands, document-order declaration scoping, and non-uniform affine halfcircle arc conversion remain partial."
+  "notes": "Native marker selection: mark repeat and mark phase count points per stream; mark indices uses a numeric foreach list and the same offset counter without a periodic reset. Marks are separate from the connecting curve. Source and browser comparison: docs/qa/2026-11-26-plot-mark-selection.md. Reviewed locally on 2026-09-06 against pgflibraryplothandlers.code.tex, pgflibraryplotmarks.code.tex, pgfmanual-en-library-plot-handlers.tex, pgfmanual-en-tikz-plots.tex, tikz.code.tex, pgfcoretransformations.code.tex, pgfplots.markers.code.tex, and pgfmanual-en-library-plot-marks.tex. Shared geometry covers the source-defined asterisk, five-ray star, 10-pointed star, oplus/otimes, vertical/horizontal bar, square, triangle, 0.75-width diamond, pentagon, split marks, and heart paths. Text marks preserve arbitrary TeX content and current color. General marks resolve local paint and ordered transforms in direct TikZ and PGFPlots, including legends. Custom \\pgfdeclareplotmark names now register and execute a bounded PGF path vocabulary: move/line/cubic/circle/ellipse/rectangle/close, origin/cartesian/polar/add/diff/scale points, \\pgfplotmarksize scalar products, and stroke/fill/fillstroke actions. Arbitrary TeX programs, conditionals, register assignments, clipping, low-level transform/color/line-state commands, and document-order declaration scoping remain partial. For the built-in halfcircle and halfcircle* marks, unequal scaling, slant, rotation and reflection in mark options transform the semicircular fills and the rim together without scaling the pen. Only halfcircle strokes a diameter; halfcircle* fills the upper half with the current fill. Both use mark color for the lower half (white by default, omitted for none). The examples cover direct TikZ plots and PGFPlots data and legend samples, not arbitrary custom arcs. Source: pgflibraryplotmarks.code.tex:275-329 and pgfcorepathconstruct.code.tex:289-405,907-1024. Evidence: docs/qa/2026-12-03-plotmarks-affine-halfcircles.md."
 };
 
 const CIRCLE_KAPPA = 0.5522847498307936;
@@ -580,8 +580,39 @@ export function basicPlotMarkGeometry(mark, size) {
   return null;
 }
 
+export function splitPlotMarkColor(options, localOptions, currentColor) {
+  let color = "";
+  for (const layer of [options, localOptions]) {
+    for (const [key, value] of Object.entries(layer)) {
+      if (key === "mark color" || key === "/pgf/mark color" || key === "markColor") {
+        color = value === true ? "" : stripOuterBraces(String(value ?? "").trim());
+      }
+    }
+  }
+  return color === "none" ? null : color === "." ? currentColor : color || "white";
+}
+
 export function splitFillPlotMarkGeometry(mark, size) {
   const kind = String(mark || "").trim().toLowerCase();
+  if (kind === "halfcircle" || kind === "halfcircle*") {
+    const geometry = (...primitives) => ({ kind, primitives });
+    const starred = kind === "halfcircle*";
+    // PGF starts the primary arc at 0 degrees, the secondary at 180.
+    // Keep both cubics in mark space so their controls follow any affine map.
+    const half = (r, closed) => {
+      const k = CIRCLE_KAPPA * r;
+      return cubicPath({ x: r, y: 0 }, [
+        { c1: { x: r, y: k }, c2: { x: k, y: r }, to: { x: 0, y: r } },
+        { c1: { x: -k, y: r }, c2: { x: -r, y: k }, to: { x: -r, y: 0 } }
+      ], closed);
+    };
+    const diameter = segment({ x: -size, y: 0 }, { x: size, y: 0 });
+    return {
+      kind, primary: starred ? geometry(half(size, true)) : null,
+      secondary: geometry(half(-size, false)),
+      outline: starred ? geometry(circle(size)) : geometry(diameter, circle(size))
+    };
+  }
   if (!["halfdiamond*", "halfsquare*", "halfsquare right*", "halfsquare left*"].includes(kind)) {
     return null;
   }

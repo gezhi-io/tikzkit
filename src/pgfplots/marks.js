@@ -1,7 +1,8 @@
 import { parseDimension } from "../engine/math.js";
 import { parseOptions, splitTopLevel } from "../engine/options.js";
-import { formatAxisCoordinate, formatAxisNumber, formatAxisPathCommands, formatAxisPoint, joinOptions } from "./format.js";
+import { formatAxisCoordinate, formatAxisPathCommands, formatAxisPoint, joinOptions } from "./format.js";
 import { axisPlotHandler } from "./plotHandler.js";
+import { filledPlotPaint } from "./filledPlotPaint.js";
 import { plotColorValue, plotLineWidthOption, selectPlotColor, selectPlotMarkFillColor } from "./plotStyle.js";
 import {
   basicPlotMarkGeometry,
@@ -11,6 +12,7 @@ import {
   plotMarkGeometryCommands,
   plotMarkLocalOptions,
   splitFillPlotMarkGeometry,
+  splitPlotMarkColor,
   textPlotMarkModel,
   textPlotMarkNodeOptions,
   transformPlotMarkCommands
@@ -54,11 +56,18 @@ export function renderPlotMark(point, options = {}, plotIndex = 0, inks, clipOpt
   const mappedColor = String(options["pgfplots scatter mapped color"] || "").trim();
   const defaultStroke = mappedColor ? `${mappedColor}!80!black` : inks?.stroke ?? plotColorValue(selectPlotColor(options, plotIndex));
   const defaultFill = mappedColor || (inks?.fill ?? plotColorValue(selectPlotMarkFillColor(options, plotIndex)));
-  const stroke = localMarkColor(localOptions, "draw", defaultStroke);
-  const fill = localMarkColor(localOptions, "fill", defaultFill);
+  const size = axisMarkRadius(effectiveOptions);
+  const splitGeometry = splitFillPlotMarkGeometry(mark, size);
+  const seriesPaint = splitGeometry ? filledPlotPaint(options) : null;
+  const splitPaint = seriesPaint && filledPlotPaint(localOptions, {}, { inherited: {
+    currentColor: seriesPaint.currentColor,
+    stroke: mappedColor || inks ? defaultStroke : seriesPaint.mark.stroke,
+    fill: mappedColor || inks ? defaultFill : seriesPaint.mark.fill
+  } });
+  const stroke = splitPaint?.mark.stroke ?? localMarkColor(localOptions, "draw", defaultStroke);
+  const fill = splitPaint?.mark.fill ?? localMarkColor(localOptions, "fill", defaultFill);
   const localPaint = [...(inks?.alpha || []), ...plotMarkPaintOptions(localOptions)];
   const lineWidth = plotLineWidthOption(localOptions) || plotLineWidthOption(options);
-  const size = axisMarkRadius(effectiveOptions);
   if (mark === "text") {
     return renderTextPlotMark(point, options, stroke, clipOption);
   }
@@ -102,15 +111,9 @@ export function renderPlotMark(point, options = {}, plotIndex = 0, inks, clipOpt
       markMove(point, 0, -size), markLine(point, 0, size)
     ], point, localOptions))};`;
   }
-  if (mark === "halfcircle") {
-    return renderHalfCircleMark(point, effectiveOptions, size, strokedStyle, fill, false, clipOption);
-  }
-  if (mark === "halfcircle*") {
-    return renderHalfCircleMark(point, effectiveOptions, size, strokedStyle, fill, true, clipOption);
-  }
-  const splitGeometry = splitFillPlotMarkGeometry(mark, size);
   if (splitGeometry) {
-    return renderSplitFillMark(point, effectiveOptions, splitGeometry, strokedStyle, fill, localOptions, clipOption);
+    const secondary = splitPlotMarkColor(options, localOptions, splitPaint.currentColor);
+    return renderSplitFillMark(point, splitGeometry, strokedStyle, fill, secondary, localOptions, clipOption, localPaint);
   }
   if (datavisualizationIsMercedesMark(mark)) {
     return datavisualizationAxisMercedesMark(point, strokedStyle, mark, size, localOptions);
@@ -158,60 +161,26 @@ export function axisMarkRadius(options = {}) {
   return Number.isFinite(value) && value > 0 ? value : parseDimension("2pt", {});
 }
 
-function renderHalfCircleMark(point, options, size, strokedStyle, fill, starred, clip) {
-  const rotation = plotMarkRotation(options);
-  const left = rotatePointAround(point, -size, 0, rotation);
-  const right = rotatePointAround(point, size, 0, rotation);
-  const lowerFill = splitPlotMarkColor(options);
+function renderSplitFillMark(point, geometry, strokedStyle, fill, secondaryFill, localOptions, clip, localPaint) {
   const fillStyle = (color) => joinOptions([
     "axis mark",
     "draw=none",
     `fill=${color}`,
     "fill opacity=1",
-    clip
+    clip,
+    ...localPaint
   ]);
-  const radius = formatAxisCoordinate(size);
-  const lower = `${formatAxisPoint(left)} arc (${formatAxisNumber(180 + rotation)}:${formatAxisNumber(360 + rotation)}:${radius}) -- cycle;`;
+  // Materialize the controls before the transform, including the circle's
+  // starting point: rotation can move the dash seam even on a round outline.
+  const path = part => formatAxisPathCommands(transformPlotMarkCommands(
+    plotMarkGeometryCommands(part, point), point, localOptions));
   const items = [];
-
-  if (starred) {
-    const upper = `${formatAxisPoint(right)} arc (${formatAxisNumber(rotation)}:${formatAxisNumber(180 + rotation)}:${radius}) -- cycle;`;
-    items.push(`\\fill[${fillStyle(fill)}] ${upper}`);
-  }
-  if (lowerFill) items.push(`\\fill[${fillStyle(lowerFill)}] ${lower}`);
-
-  const divider = starred ? "" : `${formatAxisPoint(left)} -- ${formatAxisPoint(right)} `;
-  items.push(`\\draw[${strokedStyle}] ${divider}${formatAxisPoint(point)} circle(${radius});`);
-  return items.join("");
-}
-
-function renderSplitFillMark(point, options, geometry, strokedStyle, fill, localOptions, clip) {
-  const secondaryFill = splitPlotMarkColor(options);
-  const fillStyle = (color) => joinOptions([
-    "axis mark",
-    "draw=none",
-    `fill=${color}`,
-    "fill opacity=1",
-    clip
-  ]);
-  const items = [
-    `\\fill[${fillStyle(fill)}] ${formatPlotMarkGeometry(geometry.primary, point, localOptions)};`
-  ];
+  if (geometry.primary) items.push(`\\fill[${fillStyle(fill)}] ${path(geometry.primary)};`);
   if (secondaryFill) {
-    items.push(`\\fill[${fillStyle(secondaryFill)}] ${formatPlotMarkGeometry(geometry.secondary, point, localOptions)};`);
+    items.push(`\\fill[${fillStyle(secondaryFill)}] ${path(geometry.secondary)};`);
   }
-  items.push(`\\draw[${strokedStyle}] ${formatPlotMarkGeometry(geometry.outline, point, localOptions)};`);
+  items.push(`\\draw[${strokedStyle}] ${path(geometry.outline)};`);
   return items.join("");
-}
-
-function splitPlotMarkColor(options = {}) {
-  const raw = options["mark color"] ?? options.markColor;
-  if (raw !== undefined && raw !== null && raw !== true) {
-    const color = plotColorValue(raw);
-    return String(color).trim().toLowerCase() === "none" ? null : color;
-  }
-  // pgflibraryplotmarks.code.tex uses white when /pgf/mark color is unset.
-  return "white";
 }
 
 function plotMarkRotation(options = {}) {
@@ -256,16 +225,6 @@ function plotMarkHasAffineTransform(options = {}) {
 function stripOptionBraces(value) {
   const text = String(value || "").trim();
   return text.startsWith("{") && text.endsWith("}") ? text.slice(1, -1).trim() : text;
-}
-
-function rotatePointAround(point, x, y, degrees) {
-  const radians = (degrees * Math.PI) / 180;
-  const cosine = Math.cos(radians);
-  const sine = Math.sin(radians);
-  return {
-    x: point.x + x * cosine - y * sine,
-    y: point.y + x * sine + y * cosine
-  };
 }
 
 function datavisualizationAxisMercedesMark(point, style, mark, size, localOptions = {}) {

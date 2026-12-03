@@ -605,6 +605,8 @@ export function edgeStyleHintsFromOptions(rawOptions = {}, env) {
     if (optionSetsStroke(key, value)) hints.stroke = style.stroke;
     if (optionSetsFill(key)) hints.fill = style.fill;
     if (optionSetsLineWidth(key)) hints.lineWidth = style.lineWidth;
+    if (key === "line cap") hints.lineCap = style.lineCap;
+    if (key === "line join") hints.lineJoin = style.lineJoin;
     if (optionSetsDashPattern(key)) hints.dashArray = style.dashArray;
     if (key === "opacity") hints.opacity = style.opacity;
     if (key === "fill opacity") hints.fillOpacity = style.fillOpacity;

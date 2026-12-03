@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "cases": [
+    {"id":"plotmarks-halfcircle-variants","title":"Original PGFPlots halfcircle corpus","source":"../../examples/plotmarks/halfcircle-variants.tex","provenance":"Unmodified existing public corpus input: plotmarks-halfcircle-variants. Includes native default white, alternate orange, rotated starred green/purple, no secondary fill, axis lines, grid and ordinary numeric ticks."},
+    {"id":"split-marks-tikz-affine","title":"Four affine split marks on a neutral strip","source":"../split-marks-tikz-affine.tex","provenance":"PGF pgflibraryplotmarks.code.tex:275-332. Four direct TikZ plots separate starred and unstarred fill order, diameter/outline, anisotropic scaling, rotations, both shear axes, reflection, alternate pens and mark color=none. The neutral backing distinguishes transparent halves from white paint."},
+    {"id":"split-marks-pgfplots-legend","title":"Affine data marks and their legend samples","source":"../split-marks-pgfplots-legend.tex","provenance":"PGF halfcircle declarations and PGFPlots' standard line legend image code in pgfplots.code.tex:2007-2027. Two differently transformed observations per series and two real legend entries with letters; one series has no secondary fill."},
+    {"id":"split-marks-natural","title":"Natural page of a reflected and sheared mark","source":"../split-marks-natural.tex","provenance":"PGF pgflibraryplotmarks.code.tex:310-332. One transformed starred mark with an orange primary half, a blue 1.3pt outline and an absent secondary half. No imposed bounding rectangle, witness paths or labels."},
+    {"id":"split-marks-shift-order","title":"Ordered mark shifts under rotation and reflection","source":"../split-marks-shift-order.tex","provenance":"Two direct TikZ marks following PGF halfcircle and halfcircle* declarations. The same ordered mark options control rim, fill and diameter. The small black ticks below the strip identify the unshifted data x positions without overpainting any mark."}
+  ]
+}

@@ -42,29 +42,62 @@ test("plain addplot table entries receive the native default color-cycle marks",
   assert.equal(plots[2].options.mark, "halfcircle");
 });
 
-test("halfcircle plot marks use the PGF lower fill, diameter, and outline", () => {
-  const command = renderPlotMark({ x: 1, y: 2 }, { orange: true, mark: "halfcircle", "mark size": "2pt" });
-  const transparent = renderPlotMark({ x: 1, y: 2 }, { orange: true, mark: "halfcircle", "mark color": "none", "mark size": "2pt" });
+function paintHalfcircle(options) {
+  const command = renderPlotMark({ x: 1, y: 2 }, { ...options, "mark size": "2pt" });
+  const { ir, diagnostics } = tikzToSvg("\\begin{tikzpicture}" + command + "\\end{tikzpicture}");
+  assert.deepEqual(diagnostics, []);
+  return ir.items.filter(p => p.type === "path" && (p.style.stroke !== "none" || p.style.fill !== "none"));
+}
 
-  assert.match(command, /\\fill\[axis mark, draw=none, fill=white, fill opacity=1\]/);
-  const diameter = `${point(1 - 2 * pt, 2)} -- ${point(1 + 2 * pt, 2)}`;
-  assert.ok(command.includes(diameter));
-  assert.ok(command.includes(`(1,2) circle(${number(2 * pt)})`));
-  assert.doesNotMatch(command, /fill=orange/);
-  assert.doesNotMatch(transparent, /\\fill\[/);
-  assert.ok(transparent.includes(diameter));
+function halfcirclePoint(x, y, u, v) {
+  assert.ok(Math.abs(x - (1 + 2 * pt * u)) <= 1e-6 && Math.abs(y - (2 + 2 * pt * v)) <= 1e-6,
+    "wrong point at " + [u, v] + " radii from (1,2): " + [x, y]);
+}
+function checkMarkArc(part, route) {
+  const cardinal = { E: [1, 0], N: [0, 1], W: [-1, 0], S: [0, -1] }, k = .55228475;
+  const curves = part.commands.filter(c => c.type === "curveTo");
+  assert.equal(curves.length, route.length - 1);
+  const start = part.commands[part.commands.indexOf(curves[0]) - 1];
+  halfcirclePoint(start.x, start.y, ...cardinal[route[0]]);
+  curves.forEach((c, i) => {
+    const [x, y] = cardinal[route[i]], [u, v] = cardinal[route[i + 1]];
+    halfcirclePoint(c.x1, c.y1, x + k * u, y + k * v);
+    halfcirclePoint(c.x2, c.y2, u + k * x, v + k * y);
+    halfcirclePoint(c.x, c.y, u, v);
+  });
+}
+
+test("halfcircle plot marks use the PGF lower fill, diameter, and outline", () => {
+  for (const transparent of [false, true]) {
+    const parts = paintHalfcircle({ orange: true, mark: "halfcircle", ...(transparent && { "mark color": "none" }) });
+    assert.equal(parts.length, transparent ? 1 : 2);
+    if (!transparent) {
+      assert.equal(parts[0].style.stroke, "none");
+      assert.equal(parts[0].style.fill, "white");
+      assert.equal(parts[0].style.fillOpacity, 1);
+      checkMarkArc(parts[0], "WSE");
+    }
+    const outline = parts.at(-1);
+    assert.equal(outline.style.stroke, "rgb(255 128 0)");
+    assert.equal(outline.style.fill, "none");
+    assert.deepEqual(outline.commands.slice(0, 2).map(c => c.type), ["moveTo", "lineTo"]);
+    halfcirclePoint(outline.commands[0].x, outline.commands[0].y, -1, 0);
+    halfcirclePoint(outline.commands[1].x, outline.commands[1].y, 1, 0);
+    checkMarkArc(outline, "ENWSE");
+    assert.equal(outline.commands.at(-1).type, "closePath");
+  }
 });
 
 test("starred halfcircle marks fill both halves without a divider and honor mark color rotation", () => {
-  const command = renderPlotMark(
-    { x: 1, y: 2 },
-    { blue: true, mark: "halfcircle*", "mark color": "orange", "mark size": "2pt", "mark options": "{rotate=90}" }
-  );
-
-  assert.match(command, /fill=blue/);
-  assert.match(command, /fill=orange/);
-  assert.ok(command.includes(`${point(1, 2 - 2 * pt)} arc (270:450:${number(2 * pt)})`));
-  assert.ok(!command.includes(`${point(1, 2 - 2 * pt)} -- ${point(1, 2 + 2 * pt)}`));
+  const parts = paintHalfcircle({ blue: true, mark: "halfcircle*", "mark color": "orange", "mark options": "{rotate=90}" });
+  assert.deepEqual(parts.map(p => [p.style.stroke, p.style.fill]), [
+    ["none", "blue"], ["none", "rgb(255 128 0)"], ["blue", "none"]
+  ]);
+  checkMarkArc(parts[0], "NWS");
+  checkMarkArc(parts[1], "SEN");
+  checkMarkArc(parts[2], "NWSEN");
+  assert.ok(!parts[2].commands.some(c => c.type === "lineTo"), "no stroked diameter");
+  assert.equal(parts[2].commands.at(-1).type, "closePath");
 });
 
 test("split diamond and square marks keep PGF's two fill colors and outline geometry", () => {

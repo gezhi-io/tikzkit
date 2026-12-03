@@ -9271,6 +9271,24 @@
       "externalSource": "tex/generic/circuitikz/pgfcircmonopoles.tex:630-681",
       "semanticOwner": "src/extensions/circuitikz/waveFan.js:clippedWaveFan",
       "features": ["shape=harmonics", "31 clipped circles", "rotate=-30", "natural picture bounds"]
+    },
+    {
+      "id": "split-marks-tikz-affine",
+      "title": "Half-circle plot marks under slant and reflection",
+      "source": "../native-split-marks/split-marks-tikz-affine.tex",
+      "sourceCorpus": "TikZKit regression derived from TeX Live PGF plotmarks source",
+      "externalSource": "tex/generic/pgf/libraries/pgflibraryplotmarks.code.tex:275-329",
+      "semanticOwner": "src/tikz/libraries/plotmarks.js",
+      "features": ["halfcircle", "halfcircle*", "unequal mark scales", "slant and reflection", "mark color=none", "unstarred diameter"]
+    },
+    {
+      "id": "split-marks-pgfplots-legend",
+      "title": "Affine half-circle marks in a plot and its legend",
+      "source": "../native-split-marks/split-marks-pgfplots-legend.tex",
+      "sourceCorpus": "TikZKit regression derived from TeX Live PGF and PGFPlots sources",
+      "externalSource": "tex/generic/pgfplots/pgfplots.markers.code.tex:122-165",
+      "semanticOwner": "src/pgfplots/marks.js:renderPlotMark",
+      "features": ["halfcircle", "halfcircle*", "only marks", "mark options", "reflected mark", "legend samples"]
     }
   ]
 }

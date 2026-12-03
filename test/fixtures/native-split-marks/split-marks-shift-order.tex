@@ -1,0 +1,18 @@
+\documentclass[border=2pt]{standalone}
+\usepackage{tikz}
+\usetikzlibrary{plotmarks}
+\begin{document}
+\begin{tikzpicture}
+  \path[use as bounding box] (-1,-1.1) rectangle (4.5,1.1);
+  \fill[gray!20] (-.8,-.65) rectangle (4.3,.65);
+  \draw[black] (0,-.8) -- (0,-.65) (3,-.8) -- (3,-.65);
+  \draw[blue,mark size=7pt,mark color=orange,
+    mark options={xshift=7pt,rotate=32,yshift=5pt,xscale=1.4,yscale=.8,
+      line width=.8pt,line cap=round,line join=bevel}]
+    plot[mark=halfcircle] coordinates {(0,0)};
+  \draw[teal,fill=red,mark size=7pt,mark color=none,
+    mark options={xscale=-1.35,xslant=.3,xshift=4pt,rotate=-28,yshift=-6pt,
+      line width=1pt,line cap=rect,line join=round}]
+    plot[mark=halfcircle*] coordinates {(3,0)};
+\end{tikzpicture}
+\end{document}

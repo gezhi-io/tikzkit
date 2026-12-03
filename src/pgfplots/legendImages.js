@@ -1,7 +1,7 @@
 import { parseDimension } from "../engine/math.js";
 import { createPlotMarkSelector } from "../pgf/plotMarkSelection.js";
 import { includePoint, includePathCommandBounds } from "../scene/bbox.js";
-import { basicPlotMarkGeometry, plotMarkGeometryCommands, plotMarkLocalOptions, transformPlotMarkCommands } from "../tikz/libraries/plotmarks.js";
+import { basicPlotMarkGeometry, plotMarkGeometryCommands, plotMarkLocalOptions, splitFillPlotMarkGeometry, transformPlotMarkCommands } from "../tikz/libraries/plotmarks.js";
 import { pgfplotsUsesAreaLegend } from "./areaPlots.js";
 import { barPlotStyle, plotStrokeWidthCm, selectPlotStyle } from "./plotStyle.js";
 import { filledPlotPaint } from "./filledPlotPaint.js";
@@ -29,7 +29,7 @@ export function includeLegendMark(bounds, options, center) {
   const local = plotMarkLocalOptions(options);
   const size = axisMarkRadius({ ...options, ...local });
   const mark = String(options.mark || "*").toLowerCase();
-  const shape = basicPlotMarkGeometry(mark, size) ??
+  const shape = basicPlotMarkGeometry(mark, size) ?? splitFillPlotMarkGeometry(mark, size)?.outline ??
     (["*", "o"].includes(mark) ? { primitives: [{ type: "circle", radius: size }] } : null);
   if (!shape || options["tikzkit plot mark declarations"]?.[mark]) return false;
   // PGF's quick paint contributes the transformed mark path, not a pen margin.
