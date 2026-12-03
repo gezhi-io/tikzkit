@@ -150,3 +150,16 @@ test("edge placement precedes the label's own ordered anchor and direction", () 
   assert.deepEqual(aligned, centre("above,sloped"));
   assert.ok(aligned.y > centred.y + .15, `expected separate label centres: ${aligned.y} vs ${centred.y}`);
 });
+
+test("anonymous path nodes supply the same edge borders as explicitly named nodes", () => {
+  const shape = "draw,rectangle,rounded corners,minimum width=1cm,minimum height=6mm,rotate=17";
+  const routes = String.raw`edge[loop above] ()
+    edge[bend right] node[above] {b} (4,-1)
+    edge[to path={-| (\tikztotarget) \tikztonodes}] (5,2)`;
+  const edges = source => paths(source).filter(item => item.subtype === "edge").map(item => item.commands);
+  const explicit = edges(String.raw`\node[${shape}] (q) at (2,1) {A}; \path (q) ${routes};`);
+  assert.equal(explicit.length, 3);
+  for (const pen of ["", "(0,0)"]) {
+    assert.deepEqual(edges(String.raw`\path ${pen} node[${shape}] at (2,1) {A} ${routes};`), explicit);
+  }
+});

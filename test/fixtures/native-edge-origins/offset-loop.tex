@@ -1,0 +1,12 @@
+\documentclass[border=2pt]{standalone}
+\usepackage{tikz}
+\begin{document}
+\begin{tikzpicture}[statebody/.style={draw,circle,minimum size=8mm,inner sep=0pt,outer sep=0pt,right=2mm}]
+  \path[use as bounding box] (0,-.1) rectangle (4.8,2.4);
+  \fill[gray] (.6,.6) circle[radius=.4mm];
+  \fill[gray] (3,.6) circle[radius=.4mm];
+  \path (.6,.6) node[statebody] {a} edge[red,loop above] node[text=magenta] {x} ();
+  \node[statebody] (b) at (3,.6) {b};
+  \path (b) edge[blue,loop above] node[text=teal] {x} ();
+\end{tikzpicture}
+\end{document}

@@ -2031,12 +2031,18 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
   let currentBase = null;
   let relativeBase = null;
   let currentNodeRef = null;
+  // An inline figure can supply the next edge's start without moving the
+  // main path's pen or its +/++ origin (tikz@to@use@whom).
+  let edgeFigure = null;
   let start = null;
   let startNodeRef = null;
   let endNodeRef = null;
   let pending = null;
   let pendingInlineNodes = [];
   let lastSegment = null;
+  // TikZ exports the pen and tangent from a to/path group, but not its
+  // along-path node timer. A plain move does not install a new timer either.
+  let nodeTimer = null;
   let pendingPlotMark = null;
 
   for (const segment of segments) {
@@ -2047,7 +2053,7 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
       if (segment.kind !== "edge") rectangleResume = null;
     }
     if (segment.kind === "beginPathScope") {
-      pathScopes.push({ env, effectivePathOptions, actionOptions, strokeInk, styleHints });
+      pathScopes.push({ env, effectivePathOptions, actionOptions, strokeInk, styleHints, edgeFigure, nodeTimer });
       effectivePathOptions = { ...effectivePathOptions };
       styleHints = { ...styleHints };
       env = { ...env, pathLet: { points: { ...env.pathLet?.points }, numbers: { ...env.pathLet?.numbers } } };
@@ -2061,7 +2067,7 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
       for (const key of ["visiblePic", "shape", "subtype"]) {
         if (styleHints[key]) outer.styleHints[key] = styleHints[key];
       }
-      ({ env, effectivePathOptions, actionOptions, strokeInk, styleHints } = outer);
+      ({ env, effectivePathOptions, actionOptions, strokeInk, styleHints, edgeFigure, nodeTimer } = outer);
       cornerMarks.select(pathCornerInset(actionOptions, env));
       continue;
     }
@@ -2115,6 +2121,7 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
       continue;
     }
     if (segment.kind === "coordinate") {
+      edgeFigure = null;
       const pendingValue = pending?.value ?? pending;
       const pendingOptions = pending?.options || {};
       const relativeOrigin = relativeBase || currentBase || current || applyCoordinateTransform({ x: 0, y: 0 }, env);
@@ -2207,7 +2214,7 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
         commands.push(closePathCommand());
         rectangleResume = start = point;
         startNodeRef = nodeRef;
-        lastSegment = { from: current, to: point };
+        nodeTimer = lastSegment = { from: current, to: point };
         current = point;
         currentLocal = localPoint || point;
         currentBase = point;
@@ -2217,8 +2224,8 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
         const clipped = clipNodeLineEndpoints(currentBase || current, currentNodeRef, point, nodeRef, env);
         if (shouldBreakAtNodeExit(currentNodeRef)) moveToNodeExit(commands, clipped.from);
         commands.push(lineToCommand(clipped.to));
-        flushInlinePathNodes(pendingInlineNodes, clipped.from, clipped.to, foreground, env, pathStyle, effectivePathOptions);
-        lastSegment = { from: clipped.from, to: clipped.to };
+        edgeFigure = flushInlinePathNodes(pendingInlineNodes, clipped.from, clipped.to, foreground, env, pathStyle, effectivePathOptions);
+        nodeTimer = lastSegment = { from: clipped.from, to: clipped.to };
         pendingInlineNodes = [];
         current = clipped.to;
         currentLocal = localPoint || point;
@@ -2234,7 +2241,7 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
         if (shouldBreakAtNodeExit(currentNodeRef)) moveToNodeExit(commands, first.from);
         commands.push(lineToCommand(first.to));
         commands.push(lineToCommand(second.to));
-        flushOrthogonalInlinePathNodes(
+        edgeFigure = flushOrthogonalInlinePathNodes(
           pendingInlineNodes,
           first,
           second,
@@ -2244,6 +2251,7 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
           effectivePathOptions
         );
         lastSegment = { from: second.from, to: second.to };
+        nodeTimer = { legs: [first, second] };
         pendingInlineNodes = [];
         current = second.to;
         currentLocal = localPoint || point;
@@ -2254,8 +2262,8 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
         styleHints.subtype = "tikz-ext-ortho";
         const polyline = tikzExtOrthoPolyline(pendingValue, currentBase || current, point, pendingOptions, env);
         const drawn = drawPolyline(commands, polyline, currentNodeRef, nodeRef, env);
-        flushInlinePathNodes(pendingInlineNodes, drawn.from, drawn.to, foreground, env, pathStyle, effectivePathOptions);
-        lastSegment = { from: drawn.from, to: drawn.to };
+        edgeFigure = flushInlinePathNodes(pendingInlineNodes, drawn.from, drawn.to, foreground, env, pathStyle, effectivePathOptions);
+        nodeTimer = lastSegment = { from: drawn.from, to: drawn.to };
         pendingInlineNodes = [];
         current = drawn.to;
         currentLocal = localPoint || point;
@@ -2273,7 +2281,7 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
         start = point;
         if (shouldBreakAtNodeExit(nodeRef) && nodeRef.node.shape !== "coordinate") pendingBorderMove = commands.at(-1);
         endNodeRef = nodeRef;
-        lastSegment = null;
+        // A moveto changes the pen, not the support point used by [turn].
       }
       relativeBase = segment.relative === "temporary" ? relativeOrigin : point;
       pending = null;
@@ -2289,15 +2297,15 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
       }
       continue;
     }
-    if ((segment.kind === "edge" || segment.kind === "to") && current) {
-      const edgeOrigin = {
-        current,
-        currentLocal,
-        currentBase,
-        currentNodeRef,
-        endNodeRef
-      };
+    if ((segment.kind === "edge" || segment.kind === "to") && (current || edgeFigure)) {
       const separateEdge = segment.kind === "edge";
+      const pen = currentBase || current || applyCoordinateTransform({ x: 0, y: 0 }, env);
+      const fromRef = separateEdge && edgeFigure ? edgeFigure : currentNodeRef;
+      const from = separateEdge && edgeFigure ? fromRef.node.point : pen;
+      if (!separateEdge && !current) {
+        start = pen;
+        commands.push(moveToCommand(pen));
+      }
       const localToOptions = resolveDynamicOptions(segment.options || {}, env);
       const localKeys = resolveOptionKeys(withImplicitStyleOption(
         separateEdge ? "every edge" : "every to", localToOptions, env.styles
@@ -2310,13 +2318,18 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
       const routeOptions = isLoop
         ? mergeOptionOrder({ ...combinedEdgeOptions }, resolveOptionKeys(loopPathOptions, env))
         : combinedEdgeOptions;
-      const to = isLoop ? currentBase || current : segment.relative
-        ? resolveRelativeCoordinate(segment.to, relativeBase || currentBase || current, env, diagnostics)
-        : resolveCoordinate(segment.to, env, diagnostics);
+      // An ordinary target is passed as tokens. Only relative, calc, and
+      // option-prefixed targets scan a point before entering the to group.
+      const eagerTarget = segment.relative || /^(?:\$|\[)/.test(String(segment.to ?? "").trimStart());
+      const target = !isLoop || eagerTarget ? (segment.relative
+        ? resolveRelativeCoordinate(segment.to, relativeBase || pen, env, diagnostics)
+        : resolveCoordinate(segment.to, env, diagnostics)) : null;
+      const to = isLoop ? from : target;
+      if (!separateEdge && eagerTarget) edgeFigure = null;
       // A to route belongs to the current path; an edge draws a separate path.
       // Only absolute and ++ targets update the base for subsequent +/++.
       if (segment.kind === "to" && segment.relative !== "temporary") relativeBase = to;
-      const toNodeRef = isLoop ? currentNodeRef : segment.relative ? null : defaultPathNodeReference(segment.to, env);
+      const toNodeRef = isLoop ? fromRef : segment.relative ? null : defaultPathNodeReference(segment.to, env);
       if (segment.nodes?.length) {
         for (const labelNode of segment.nodes) {
           pendingInlineNodes.push({
@@ -2333,9 +2346,9 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
         commands,
         shapes,
         nodes: foreground,
-        from: currentBase || current,
+        from,
         to,
-        fromRef: currentNodeRef,
+        fromRef,
         toRef: toNodeRef,
         options: combinedEdgeOptions,
         localToOptions,
@@ -2345,11 +2358,9 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
       });
       if (circuitikz) {
         flushInlinePathNodes(pendingInlineNodes, circuitikz.from, circuitikz.to, foreground, env, pathStyle, effectivePathOptions);
-        lastSegment = { from: circuitikz.from, to: circuitikz.to };
         pendingInlineNodes = [];
-        if (segment.kind === "edge") {
-          ({ current, currentLocal, currentBase, currentNodeRef, endNodeRef } = edgeOrigin);
-        } else {
+        if (!separateEdge) {
+          lastSegment = { from: circuitikz.from, to: circuitikz.to };
           current = circuitikz.drawnTo;
           currentLocal = null;
           currentBase = to;
@@ -2380,8 +2391,8 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
       if (customToPath) {
         const customEnv = customToPathEnvironment(
           env,
-          currentBase || current,
-          currentNodeRef,
+          from,
+          fromRef,
           to,
           toNodeRef
         );
@@ -2407,7 +2418,6 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
 
         if (segment.kind === "edge") {
           addEdge(customBuilt.commands, customBuilt.splitContours.some(shape => isClosedPath(shape.commands)));
-          ({ current, currentLocal, currentBase, currentNodeRef, endNodeRef } = edgeOrigin);
         } else {
           splitContours.push(...customBuilt.splitContours);
           appendCustomToPathCommands(commands, customBuilt.commands, currentNodeRef);
@@ -2426,16 +2436,14 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
       if (arcThrough) {
         styleHints.subtype = "tikz-ext-arc";
         const through = resolveCoordinate(arcThrough.through, env, diagnostics);
-        const arc = tikzExtArcThroughCommands(currentBase || current, through, to, arcThrough, env);
+        const arc = tikzExtArcThroughCommands(from, through, to, arcThrough, env);
         if (arc.center) env.coordinates[`arc through center${arcThrough.suffix || ""}`] = arc.center;
-        if (separateEdge) addEdge([moveToCommand(currentBase || current), ...arc.commands]);
+        if (separateEdge) addEdge([moveToCommand(from), ...arc.commands]);
         else commands.push(...arc.commands);
-        flushInlinePathNodes(pendingInlineNodes, currentBase || current, to, foreground, env, pathStyle, effectivePathOptions);
-        lastSegment = { from: currentBase || current, to };
+        flushInlinePathNodes(pendingInlineNodes, from, to, foreground, env, pathStyle, effectivePathOptions);
         pendingInlineNodes = [];
-        if (segment.kind === "edge") {
-          ({ current, currentLocal, currentBase, currentNodeRef, endNodeRef } = edgeOrigin);
-        } else {
+        if (!separateEdge) {
+          lastSegment = { from, to };
           current = to;
           currentLocal = null;
           currentBase = to;
@@ -2445,16 +2453,15 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
         pending = null;
         continue;
       }
-      const edgeFrom = currentBase || current;
       // Establish the chord first, then recrop curved endpoints along their
       // terminal tangents so arrow tips meet the correct node border.
-      const straightClipped = clipNodeLineEndpoints(edgeFrom, currentNodeRef, to, toNodeRef, env);
+      const straightClipped = clipNodeLineEndpoints(from, fromRef, to, toNodeRef, env);
       const rawCurve = edgeCurveSpec(routeOptions, straightClipped.from, straightClipped.to, env);
       const curve = rawCurve
         ? {
             ...rawCurve,
             outControl: rawCurve.outControl
-              ? resolveControlPoint(rawCurve.outControl, edgeFrom, env, diagnostics)
+              ? resolveControlPoint(rawCurve.outControl, from, env, diagnostics)
               : null,
             inControl: rawCurve.inControl
               ? resolveControlPoint(rawCurve.inControl, to, env, diagnostics)
@@ -2463,8 +2470,8 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
         : null;
       let clipped = curve
         ? clipNodeCurveEndpoints(
-          edgeFrom,
-          currentNodeRef,
+          from,
+          fromRef,
           to,
           toNodeRef,
           curve,
@@ -2490,24 +2497,23 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
           // topaths builds controls from numeric anchors; TikZ curveC then
           // resolves bare shape endpoints toward those controls. Fractional
           // angles make these two border points observably different.
-          clipped = clipNodeCubicEndpoints(edgeFrom, currentNodeRef, c1, c2, to, toNodeRef, env);
+          clipped = clipNodeCubicEndpoints(from, fromRef, c1, c2, to, toNodeRef, env);
         }
         if (segment.kind === "edge") updateCurrentMoveTo(targetCommands, clipped.from);
         else if (shouldBreakAtNodeExit(currentNodeRef)) moveToNodeExit(commands, clipped.from);
         targetCommands.push(curveToCommand(c1, c2, clipped.to));
-        lastSegment = { ...clipped, c1, c2 };
-        flushCubicInlineNodes(pendingInlineNodes, lastSegment, foreground, env, pathStyle, routeOptions);
+        const curveSegment = { ...clipped, c1, c2 };
+        flushCubicInlineNodes(pendingInlineNodes, curveSegment, foreground, env, pathStyle, routeOptions);
+        if (!separateEdge) lastSegment = curveSegment;
       } else {
         if (segment.kind !== "edge" && shouldBreakAtNodeExit(currentNodeRef)) moveToNodeExit(commands, clipped.from);
         targetCommands.push(lineToCommand(clipped.to));
         flushInlinePathNodes(pendingInlineNodes, clipped.from, clipped.to, foreground, env, pathStyle, routeOptions);
-        lastSegment = { from: clipped.from, to: clipped.to };
+        if (!separateEdge) lastSegment = clipped;
       }
       if (separateEdge) addEdge(targetCommands);
       pendingInlineNodes = [];
-      if (segment.kind === "edge") {
-        ({ current, currentLocal, currentBase, currentNodeRef, endNodeRef } = edgeOrigin);
-      } else {
+      if (!separateEdge) {
         current = clipped.to;
         currentLocal = null;
         currentBase = to;
@@ -2518,6 +2524,7 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
       continue;
     }
     if (segment.kind === "arcTo" && current) {
+      edgeFigure = null;
       styleHints.subtype = "tikz-ext-arc";
       if (segment.nodes?.length) {
         for (const labelNode of segment.nodes) {
@@ -2531,7 +2538,7 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
       const arc = tikzExtArcToCommands(currentBase || current, to, { ...pathOptions, ...segment.options }, env);
       commands.push(...arc.commands);
       flushInlinePathNodes(pendingInlineNodes, currentBase || current, to, foreground, env, pathStyle, effectivePathOptions);
-      lastSegment = { from: currentBase || current, to };
+      nodeTimer = lastSegment = { from: currentBase || current, to };
       pendingInlineNodes = [];
       current = to;
       currentLocal = null;
@@ -2541,6 +2548,7 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
       continue;
     }
     if (segment.kind === "curveTo" && current) {
+      edgeFigure = null;
       const curveFrom = currentBase || current;
       const to = resolveCurveEndpoint(segment.to, curveFrom, env, diagnostics);
       const toNodeRef = defaultPathNodeReference(segment.to, env);
@@ -2549,7 +2557,7 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
       const clipped = clipNodeCubicEndpoints(curveFrom, currentNodeRef, c1, c2, to, toNodeRef, env);
       if (shouldBreakAtNodeExit(currentNodeRef)) moveToNodeExit(commands, clipped.from);
       commands.push(curveToCommand(c1, c2, clipped.to));
-      lastSegment = {
+      nodeTimer = lastSegment = {
         from: clipped.from,
         to: clipped.to,
         c1,
@@ -2558,7 +2566,7 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
       };
       if (segment.nodes?.length) {
         const timed = segment.nodes.map(node => ({ ...node, text: substituteTextVariables(node.text ?? "", env.variables) }));
-        flushCubicInlineNodes(timed, lastSegment, foreground, env, pathStyle, effectivePathOptions);
+        edgeFigure = flushCubicInlineNodes(timed, lastSegment, foreground, env, pathStyle, effectivePathOptions);
       }
       current = clipped.to;
       currentLocal = null;
@@ -2568,6 +2576,7 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
       continue;
     }
     if (segment.kind === "parabola" && current) {
+      edgeFigure = null;
       const from = currentBase || current;
       const to = resolveCurveEndpoint(segment.to, from, env, diagnostics);
       const toNodeRef = /^\+{1,2}/.test(String(segment.to || "").trim())
@@ -2613,6 +2622,7 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
       continue;
     }
     if (segment.kind === "sineCosine" && current) {
+      edgeFigure = null;
       const to = resolveCoordinate(segment.to, env, diagnostics);
       commands.push(sineCosineCurveCommand(current, to, segment.op));
       lastSegment = { from: current, to };
@@ -2656,7 +2666,7 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
         commands.push(arcCommands.at(-1));
       }
       styleHints.shape = styleHints.shape || "arc";
-      lastSegment = {
+      nodeTimer = lastSegment = {
         from: current,
         to: arc.endPoint,
         arc: arc.timer,
@@ -2707,14 +2717,18 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
         continue;
       }
       const placementOptions = inlineNodeResolvedOptions(segment.options, env, pathStyle, effectivePathOptions);
-      const point = inlineNodePathPoint(placementOptions, lastSegment) || current || applyCoordinateTransform({ x: 0, y: 0 }, env);
-      addInlinePathNode(segment, text, point, foreground, env, pathStyle, lastSegment, effectivePathOptions, diagnostics);
+      const pos = inlineNodePosition(placementOptions);
+      const timing = pos !== null && nodeTimer?.legs ? orthogonalTimerLeg(...nodeTimer.legs, pos) : null;
+      const labelSegment = pos === null ? lastSegment : timing?.leg ?? nodeTimer;
+      const at = pos === null ? current : inlineNodePathPoint({ pos: timing?.pos ?? pos }, labelSegment);
+      const point = at || applyCoordinateTransform({ x: 0, y: 0 }, env);
+      edgeFigure = addInlinePathNode(segment, text, point, foreground, env, pathStyle, labelSegment, effectivePathOptions, diagnostics);
       continue;
     }
     if (segment.kind === "close" && start) {
       commands.push(closePathCommand());
       pending = null;
-      if (current) lastSegment = { from: current, to: start };
+      if (current) nodeTimer = lastSegment = { from: current, to: start };
       current = currentBase = relativeBase = start;
       currentLocal = null;
       currentNodeRef = startNodeRef;
@@ -6755,14 +6769,16 @@ function usesProjectedLocalGeometry(env = {}) {
 function flushInlinePathNodes(pendingInlineNodes, from, to, nodes, env, pathStyle = {}, pathOptions = {}) {
   if (!pendingInlineNodes.length || !from || !to) return;
   const pathSegment = { from, to };
+  let lastFigure;
   for (const segment of pendingInlineNodes) {
     const placementOptions = inlineNodeResolvedOptions(segment.options, env, pathStyle, pathOptions);
     const point = inlineNodePathPoint(placementOptions, pathSegment) || roundPoint({
       x: (from.x + to.x) / 2,
       y: (from.y + to.y) / 2
     });
-    addInlinePathNode(segment, segment.text, point, nodes, env, pathStyle, pathSegment, pathOptions);
+    lastFigure = addInlinePathNode(segment, segment.text, point, nodes, env, pathStyle, pathSegment, pathOptions);
   }
+  return lastFigure;
 }
 
 function flushOrthogonalInlinePathNodes(
@@ -6775,19 +6791,19 @@ function flushOrthogonalInlinePathNodes(
   pathOptions = {}
 ) {
   if (!pendingInlineNodes.length || !first?.from || !first?.to || !second?.from || !second?.to) return;
+  let lastFigure;
   for (const segment of pendingInlineNodes) {
-    // PGF's vh/hv timer gives each leg half of the [0,1] interval. At the
-    // default pos=.5 the node is at the elbow and uses the second leg tangent.
     const placementOptions = inlineNodeResolvedOptions(segment.options, env, pathStyle, pathOptions);
-    const pos = inlineNodePosition(placementOptions, 0.5);
-    const active = pos < 0.5 ? first : second;
-    const legPos = pos < 0.5 ? pos * 2 : pos * 2 - 1;
-    const point = roundPoint({
-      x: active.from.x + (active.to.x - active.from.x) * legPos,
-      y: active.from.y + (active.to.y - active.from.y) * legPos
-    });
-    addInlinePathNode(segment, segment.text, point, nodes, env, pathStyle, active, pathOptions);
+    const { leg, pos } = orthogonalTimerLeg(first, second, inlineNodePosition(placementOptions, 0.5));
+    const point = inlineNodePathPoint({ pos }, leg);
+    lastFigure = addInlinePathNode(segment, segment.text, point, nodes, env, pathStyle, leg, pathOptions);
   }
+  return lastFigure;
+}
+
+function orthogonalTimerLeg(first, second, pos) {
+  // PGF allots half the time to each leg; the elbow uses the second tangent.
+  return pos < 0.5 ? { leg: first, pos: 2 * pos } : { leg: second, pos: 2 * pos - 1 };
 }
 
 function addInlinePathNode(segment, text, point, nodes, env, pathStyle = {}, pathSegment = null, pathOptions = {}, diagnostics = []) {
@@ -6812,7 +6828,7 @@ function addInlinePathNode(segment, text, point, nodes, env, pathStyle = {}, pat
       env.coordinates[name] = at;
     }
     if (expandedOptions.label || expandedOptions.pin) nodes.push({ coordinateOnly: true, at, options: expandedOptions });
-    return;
+    return { name, mode: "center", node: { point: at, shape: "coordinate" } };
   }
   if (circuitikzGroundKind(expandedOptions)) {
     // The monopole paints with the parent path's graphics state; the TeX box
@@ -6872,25 +6888,13 @@ function addInlinePathNodeWithOptions(segment, text, point, nodes, env, pathStyl
       ? resolveAutoInlineNodePoint(basePoint, expandedOptions, scaledSize, nodeEnv, pathSegment)
       : resolveSlopedInlineNodePoint(basePoint, expandedOptions, scaledSize, nodeEnv, slopedRotation, textAnchorOffsets, resolvedShapeData));
   const nodePoint = displayPoint || resolveNodeAnchorPoint(basePoint, expandedOptions, text, nodeEnv, scaledSize);
+  const nodeRecord = measuredNodeRecord(nodePoint, scaledSize, scaledAnchorSize, textAnchorOffsets,
+    resolvedShape, resolvedShapeData, recordRotation);
   let nodeName = null;
   const rawNodeName = segment.name || (expandedOptions.name && expandedOptions.name !== true ? String(expandedOptions.name) : "");
   if (rawNodeName) {
     nodeName = resolvePicScopedName(resolveDynamicName(rawNodeName, env), env);
-    registerNodeRecord(nodeName, {
-      point: nodePoint,
-      width: scaledSize.width,
-      height: scaledSize.height,
-      layoutWidth: scaledAnchorSize.width,
-      layoutHeight: scaledAnchorSize.height,
-      layoutMinX: scaledAnchorSize.minX,
-      layoutMinY: scaledAnchorSize.minY,
-      layoutMaxX: scaledAnchorSize.maxX,
-      layoutMaxY: scaledAnchorSize.maxY,
-      ...textAnchorOffsets,
-      shape: resolvedShape,
-      shapeData: resolvedShapeData,
-      rotation: recordRotation
-    }, env);
+    registerNodeRecord(nodeName, nodeRecord, env);
   }
   let petriItems;
   if (env.petriLoaded && ["tokens", "colored tokens", "structured tokens"].some(k => Object.hasOwn(localOptions, k))) {
@@ -6915,6 +6919,7 @@ function addInlinePathNodeWithOptions(segment, text, point, nodes, env, pathStyl
     shapeData: resolvedShapeData,
     fitTextToBox: shouldFitTextToNodeBox(expandedOptions)
   });
+  return { name: nodeName, mode: "center", node: nodeRecord };
 }
 
 function circuitikzInlinePathNodeStyle(style = {}, pathStyle = {}, options = {}) {
@@ -7226,29 +7231,9 @@ function createNodeWithOptions(statement, expandedOptions, env, ir, diagnostics,
     },
     fitTextToBox: shouldFitTextToNodeBox(expandedOptions)
   };
-  const nodeRecord = {
-    point: displayPoint,
-    width: size.width,
-    height: size.height,
-    layoutWidth: anchorSize.width,
-    layoutHeight: anchorSize.height,
-    layoutMinX: anchorSize.minX,
-    layoutMinY: anchorSize.minY,
-    layoutMaxX: anchorSize.maxX,
-    layoutMaxY: anchorSize.maxY,
-    ...textAnchorOffsets,
-    shape: resolvedShape,
-    shapeData: {
-      ...resolvedShapeData,
-      rectangleSplit,
-      circleSplit,
-      circleSolidus,
-      ellipseSplit,
-      diamondSplit,
-      ...(arrowGeometry ? { arrowGeometry } : {})
-    },
-    rotation: resolvedRotation
-  };
+  const nodeRecord = measuredNodeRecord(displayPoint, size, anchorSize, textAnchorOffsets, resolvedShape, {
+    ...node.shapeData, rectangleSplit, circleSplit, circleSolidus, ellipseSplit, diamondSplit
+  }, resolvedRotation);
   if (name) {
     registerNodeRecord(name, nodeRecord, env);
   }
@@ -7293,6 +7278,16 @@ function createNodeWithOptions(statement, expandedOptions, env, ir, diagnostics,
 
 function isMatrixNodeOptions(options = {}) {
   return isMatrixLibraryNodeOptions(options);
+}
+
+function measuredNodeRecord(point, size, anchorSize, textAnchorOffsets, shape, shapeData, rotation) {
+  return {
+    point, width: size.width, height: size.height,
+    layoutWidth: anchorSize.width, layoutHeight: anchorSize.height,
+    layoutMinX: anchorSize.minX, layoutMinY: anchorSize.minY,
+    layoutMaxX: anchorSize.maxX, layoutMaxY: anchorSize.maxY,
+    ...textAnchorOffsets, shape, shapeData, rotation
+  };
 }
 
 function registerNodeRecord(name, record, env) {
@@ -12170,16 +12165,18 @@ function edgeCurveSpec(options = {}, from, to, env) {
 
 function flushCubicInlineNodes(pendingNodes, curve, nodes, env, pathStyle, pathOptions) {
   const { from, c1, c2, to } = curve;
+  let lastFigure;
   for (const segment of pendingNodes) {
     const placement = inlineNodeResolvedOptions(segment.options, env, pathStyle, pathOptions);
     const pos = inlineNodePosition(placement, .5);
     const point = roundPoint(cubicPointAt(from, c1, c2, to, pos));
     const tangent = cubicTangentAt(from, c1, c2, to, pos);
-    addInlinePathNode(segment, segment.text, point, nodes, env, pathStyle, {
+    lastFigure = addInlinePathNode(segment, segment.text, point, nodes, env, pathStyle, {
       from: roundPoint({ x: point.x - tangent.x / 2, y: point.y - tangent.y / 2 }),
       to: roundPoint({ x: point.x + tangent.x / 2, y: point.y + tangent.y / 2 })
     }, pathOptions);
   }
+  return lastFigure;
 }
 
 function parseAngleOption(value, fallback, env) {
@@ -16956,7 +16953,7 @@ function resolveRelativeCoordinate(raw, current, env, diagnostics) {
 function resolveTurnCoordinate(raw, current, lastSegment, env, diagnostics) {
   const prefixed = parseCoordinateOptionPrefix(String(raw || "").trim(), env);
   if (!prefixed || !tikzBoolean(prefixed.options.turn)) return null;
-  const tangent = pathIncomingTangent(lastSegment);
+  const tangent = pathIncomingTangent(lastSegment, current);
   const tangentLength = Math.hypot(tangent.x, tangent.y);
   if (tangentLength <= 1e-12) return null;
 
@@ -16971,14 +16968,13 @@ function resolveTurnCoordinate(raw, current, lastSegment, env, diagnostics) {
   });
 }
 
-function pathIncomingTangent(segment = {}) {
-  if (segment.tangent && Number.isFinite(segment.tangent.x) && Number.isFinite(segment.tangent.y)) {
-    return segment.tangent;
-  }
-  return {
-    x: (segment.to?.x || 0) - (segment.from?.x || 0),
-    y: (segment.to?.y || 0) - (segment.from?.y || 0)
-  };
+function pathIncomingTangent(segment, current) {
+  // TikZ's turn subtracts a saved support point from the current pen. They
+  // need not belong to the same segment after a bare moveto.
+  const support = segment.c2 ?? (segment.tangent ? {
+    x: segment.to.x - segment.tangent.x, y: segment.to.y - segment.tangent.y
+  } : segment.from);
+  return { x: current.x - support.x, y: current.y - support.y };
 }
 
 function incomingTangentFromCommands(commands = [], from, to) {

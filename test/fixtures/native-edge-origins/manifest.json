@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "cases": [
+    {"id":"protocol-result","title":"Protocol result: inline vs named origin","source":"protocol-result.tex","provenance":"TeX Live 2025 doc/latex/tikzpeople/tikzpeople.tex:110-124, fig:protocolexample, especially lines 121-122. Retains A.270, the 5mm relative move, anonymous XOR result and reverse edge. Actor artwork replaced by circles, result borders fixed and shown, B rewritten as a separate named-origin control."},
+    {"id":"displaced-pen","title":"Explicit at: border vs unmodified pen","source":"displaced-pen.tex","provenance":"Original control for PGF manual, pgfmanual-en-tikz-shapes.tex:2676-2696. A west-anchored rectangle is explicitly placed away from the pen. Its immediate edge is diagonal; a following relative main-path line must start from the original pen."},
+    {"id":"offset-loop","title":"Anonymous offset loop vs named twin","source":"offset-loop.tex","provenance":"PGF manual, pgfmanual-en-library-edges.tex:289-298, circle a with an immediately following loop-above edge, label x and empty target. Expands the node shorthand into a path-inline operation; adds right=2mm, explicit size, pen dots and a translated named-source control."}
+  ]
+}

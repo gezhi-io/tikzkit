@@ -34,4 +34,4 @@ This run retained `proof.png`, `diff.png`, measurements, `capture/live/`, `captu
 
 The separate CLI `svg-text` export passes the route and arrow checks, but its Markov fraction glyphs differ from strict reference ink by up to 0.482 mm, beyond the 0.45 mm text tolerance. That text fallback still needs work; it is not the output of the browser's Download button.
 
-Another reproducible boundary is a node created *inside* a path immediately before an edge: `\path (2,1) node[draw,circle,minimum size=1cm]{A} edge[loop above] ();`. TikZ starts the edge on the last shape's rim; TikZKit still uses the path coordinate in this form. Declaring the node first and starting the edge at its name, as in the state-machine fixtures above, is supported.
+This run also identified an inline-node boundary: `\path (2,1) node[draw,circle,minimum size=1cm]{A} edge[loop above] ();` still used the pen instead of the last shape's rim. The [follow-up fix and four-panel comparison](2026-12-03-inline-edge-origins.md) cover this form, non-loop edges and independent main-path continuations.

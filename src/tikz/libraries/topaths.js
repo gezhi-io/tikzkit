@@ -406,3 +406,8 @@ tikzLibrary.notes += " Reviewed again on 2026-09-05 using the Bellman-Ford Beame
 tikzLibrary.implementedBy += "; src/tikz/libraries/topaths.js:selectToPath/toPathStyles; src/engine/evaluate.js:buildPath/flushCubicInlineNodes";
 tikzLibrary.localSourceReviewed += "; tikzlibrarytopaths.code.tex:361-375 (loop replacement and every loop); tikz.code.tex:3032-3103 (separate edge paint versus grouped to)";
 tikzLibrary.notes += " Reviewed 2026-12-03: a selected loop replaces the target with its source, including for an empty target. A later curve key restores the written destination. Directional styles, the every loop hook, cubic-time labels and edge-local arrow shortening are covered by native probes and browser comparisons. See docs/qa/2026-12-03-topaths-loops.md.";
+
+tikzLibrary.implementedBy += "; src/engine/evaluate.js:measuredNodeRecord/addInlinePathNode/buildPath (inline edge sources)";
+tikzLibrary.features.push("independent edges from inline nodes and coordinates without advancing the parent path");
+tikzLibrary.localSourceReviewed += "; tikz.code.tex:2522-2555,2971-3113,4192-4205,5181-5184 (path group, edge source selector and point scanner); pgfmanual-en-tikz-shapes.tex (edge operation)";
+tikzLibrary.notes += " For an independent edge, the last inline node or coordinate supplies the source without moving the path pen or relative origin. Named and anonymous borders, repeated edges and grouped labels are covered by native probes; see docs/qa/2026-12-03-inline-edge-origins.md.";
