@@ -9,7 +9,7 @@ import { parseTikzFontPatch } from "../tex/fontSpec.js";
 import { layoutNativeTextRun } from "../tex/textBox.js";
 import { measurePlainTextTeXBoxPt } from "../tikz/textMetrics.js";
 import { axisZeroValue } from "./ranges.js";
-import { normalizedTickAlignment } from "./ticks.js";
+import { normalizedTickAlignment, pgfplotsTickSides } from "./ticks.js";
 
 const PGFPLOTS_AXIS_TITLE_SHIFT = parseDimension("6pt", {});
 const PGFPLOTS_MIDDLE_AXIS_MATH_LABEL_BOTTOM_PADDING = "1.98pt";
@@ -26,7 +26,7 @@ export function createAxisLabelModel(axisOptions = {}) {
   };
 }
 
-export function renderAxisLabels(axisOptions = {}, ranges = {}, geometry = {}) {
+export function renderAxisLabels(axisOptions = {}, ranges = {}, geometry = {}, tickOffsets = {}) {
   const commands = [];
   const xOffset = Math.max(0.28, geometry.width * 0.035);
   const yOffset = Math.max(0.22, geometry.height * 0.06);
@@ -37,7 +37,7 @@ export function renderAxisLabels(axisOptions = {}, ranges = {}, geometry = {}) {
   const titleFont = roleFontOption("title", axisOptions, fontFromStyle(axisOptions["title style"]) || axisOptions["axis title font"]);
   const xLabelOffset = parseAxisLabelOffset(
     axisOptions["x axis label offset"],
-    defaultXAxisLabelOffset(axisOptions, geometry, yOffset, xAxisMiddle)
+    tickOffsets.x ?? defaultXAxisLabelOffset(axisOptions, geometry, yOffset, xAxisMiddle)
   );
   const datavisLabelPlacement = String(axisOptions["datavis axis label placement"] || "").trim().toLowerCase();
   if (datavisLabelPlacement === "end") {
@@ -63,14 +63,20 @@ export function renderAxisLabels(axisOptions = {}, ranges = {}, geometry = {}) {
   // Box descriptions use the displayed frame, not the surveyed data extrema.
   // Enlargement can move the first bar well inside that frame.
   const boxRanges = datavisLabelPlacement ? ranges : geometry.lineRanges || finalRanges;
+  const nearTickFrame = !datavisLabelPlacement && !axisOptions["pgfplots 3d surface"] && pgfplotsLabelsNearTicks(axisOptions);
   const yAxis = axisZeroValue(finalRanges, "y");
   const xAxis = axisZeroValue(finalRanges, "x");
   if (axisOptions.xlabel && !pgfplotsAxisHidden(axisOptions, "x")) {
     const xlabelStyle = axisLabelStyle(axisOptions, "x");
+    const rotation = axisLabelRotation(xlabelStyle, null);
+    const nearFrame = !xAxisMiddle && nearTickFrame;
+    const upper = nearFrame && pgfplotsTickSides(axisOptions, "x").labelUpper;
     const point = xAxisMiddle
       ? geometry.mapPoint({ x: labelRanges.xMax, y: yAxis })
+      : nearFrame ? tickSideTitlePoint(geometry, boxRanges, "x", upper, xLabelOffset)
       : offsetPoint(geometry.mapPoint({ x: (boxRanges.xMin + boxRanges.xMax) / 2, y: boxRanges.yMin }), 0, -xLabelOffset);
-    const placement = applyAxisLabelStyle(point, xAxisMiddle ? "south east" : "north", xlabelStyle, {
+    const anchor = xAxisMiddle ? "south east" : nearFrame ? inwardTitleAnchor("x", upper, rotation) : "north";
+    const placement = applyAxisLabelStyle(point, anchor, xlabelStyle, {
       geometry,
       xOffset,
       yOffset,
@@ -87,7 +93,6 @@ export function renderAxisLabels(axisOptions = {}, ranges = {}, geometry = {}) {
       ...axisLabelVisualOptions(xlabelStyle),
       ...plainLabelWidthOptions(axisLabelText(axisOptions.xlabel, xlabelStyle), nativeText, labelFont("x"))
     ];
-    const rotation = axisLabelRotation(xlabelStyle, null);
     if (rotation !== null) labelOptions.push(`rotate=${rotation}`);
     if (labelFont("x")) labelOptions.push(`font=${labelFont("x")}`);
     commands.push(`\\node[${joinOptions(labelOptions)}] at ${formatAxisPoint(placement.point)} {${axisLabelText(axisOptions.xlabel, xlabelStyle)}};`);
@@ -98,6 +103,8 @@ export function renderAxisLabels(axisOptions = {}, ranges = {}, geometry = {}) {
     const rotation = axisLabelRotation(ylabelStyle, defaultRotation);
     const boxedYLabel = datavisLabelPlacement !== "upright" && !yAxisMiddle && (nativeText || !isLeftOpenAxis(axisOptions));
     const nearTicks = pgfplotsLabelsNearTicks(axisOptions);
+    const nearFrame = !yAxisMiddle && nearTickFrame;
+    const upper = nearFrame && pgfplotsTickSides(axisOptions, "y").labelUpper;
     const ylabelXOffset =
       datavisLabelPlacement === "upright" && !yAxisMiddle
         ? (axisOptions["datavis clean axes"] ? parseAxisCleanPadding(axisOptions) : 0) + Math.max(0.48, xOffset * 1.8)
@@ -111,11 +118,12 @@ export function renderAxisLabels(axisOptions = {}, ranges = {}, geometry = {}) {
             : PGFPLOTS_ABSOLUTE_YLABEL_SHIFT;
     const point = yAxisMiddle
       ? geometry.mapPoint({ x: xAxis, y: labelRanges.yMax })
+      : nearFrame ? tickSideTitlePoint(geometry, boxRanges, "y", upper, tickOffsets.y ?? ylabelXOffset)
       : offsetPoint(geometry.mapPoint({ x: boxRanges.xMin, y: (boxRanges.yMin + boxRanges.yMax) / 2 }), -ylabelXOffset, 0);
     const defaultYLabelAnchor = yAxisMiddle
       ? "north west"
       : boxedYLabel && nearTicks
-        ? nearTicklabelAnchorFacingEast(rotation)
+        ? inwardTitleAnchor("y", upper, rotation)
         : rotation !== null ? "center" : "east";
     const placement = applyAxisLabelStyle(
       point,
@@ -302,15 +310,28 @@ function axisTickOutwardProjection(axisOptions = {}, axis) {
   return 0;
 }
 
-// `anchor=near ticklabel` picks the side of the label node that faces the
-// tick labels. For the left y axis that side points east after rotation.
-function nearTicklabelAnchorFacingEast(rotation) {
-  const turn = (((Math.round(Number(rotation) || 0) % 360) + 360) % 360);
-  if (turn === 90) return "south";
-  if (turn === 270) return "north";
-  if (turn === 180) return "west";
-  if (turn === 0) return "east";
-  return "center";
+// ticklabel cs:0.5 bisects the displayed edge, not the numerical data range
+// (those midpoints differ on a log scale). The normal is in canvas coordinates.
+function tickSideTitlePoint(geometry, ranges, axis, upper, distance) {
+  const outward = upper ? distance : -distance;
+  if (geometry.mapAxisDescriptionPoint) {
+    const side = upper ? 1 : 0;
+    const mid = geometry.mapAxisDescriptionPoint(axis === "x" ? { x: 0.5, y: side } : { x: side, y: 0.5 });
+    return offsetPoint(mid, axis === "x" ? 0 : outward, axis === "x" ? outward : 0);
+  }
+  const a = geometry.mapPoint({ x: ranges.xMin, y: ranges.yMin });
+  const b = geometry.mapPoint({ x: ranges.xMax, y: ranges.yMax });
+  const edge = upper ? Math.max : Math.min;
+  return axis === "x"
+    ? { x: (a.x + b.x) / 2, y: edge(a.y, b.y) + outward }
+    : { x: edge(a.x, b.x) + outward, y: (a.y + b.y) / 2 };
+}
+
+function inwardTitleAnchor(axis, upper, rotation) {
+  const quarterTurn = Number(rotation || 0) / 90;
+  if (!Number.isInteger(quarterTurn)) return `near ${axis}ticklabel${upper ? " opposite" : ""}`;
+  const inward = (axis === "x" ? 1 : 0) + (upper ? 2 : 0);
+  return ["east", "north", "west", "south"][((inward - quarterTurn) % 4 + 4) % 4];
 }
 
 function axisTickLabelFontOption(axisOptions = {}, axis) {

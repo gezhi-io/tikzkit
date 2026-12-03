@@ -912,7 +912,7 @@ function isBoxAxis(axisOptions = {}) {
   return String(raw).trim().toLowerCase() === "box";
 }
 
-function pgfplotsTickSides(options, axis) {
+export function pgfplotsTickSides(options, axis) {
   const keys = Object.keys(options);
   const line = latestOrderedOption(options, keys, ["axis", "axis lines", "axis lines*", `axis ${axis} line`, `axis ${axis} line*`]);
   const mode = String(line.value ?? "box").toLowerCase();

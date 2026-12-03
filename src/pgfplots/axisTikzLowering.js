@@ -1,9 +1,5 @@
 import { createAxisModel } from "./axis.js";
-import { parseDimension } from "../engine/math.js";
 import { parseOptions, pgfplotsCoordinateFilterKey, splitTopLevel, styleDefinitionsFromOptions } from "../engine/options.js";
-import { parseTikzFontPatch } from "../tex/fontSpec.js";
-import { layoutNativeText } from "../tex/textBox.js";
-import { layoutNativeMath } from "../tex/mathBox.js";
 import { expandPgfplotsNamedOptions, mergePgfplotsOptionMaps, resolvePgfplotsScopedStyle } from "./namedOptions.js";
 import {
   hasReversed2DFrame,
@@ -24,11 +20,9 @@ import { renderLegendEntries } from "./legend.js";
 import { preparePgfplotsHistogram } from "./histogram.js";
 import { prepareMatrixPlots } from "./matrixPlots.js";
 import { renderMatrixColorbar } from "./matrixColorbar.js";
-import { isPgfplotsIntervalPlot } from "./intervalPlots.js";
 import { preparePgfplotsBoxplots } from "./boxplots.js";
-import { axisRenderedTickLabels, axisTickLabelInnerSep, axisTickLabelStyleOptions, axisTickNumberFormat, normalizedTickAlignment, renderAxisTicks } from "./ticks.js";
-import { pgfplotsRoleFontCommand } from "./fonts.js";
-import { pgfplotsCompatAtLeast, pgfplotsCompatLevel } from "./compat.js";
+import { renderAxisTicks } from "./ticks.js";
+import { measuredTickTitleOffsets } from "./tickTitleOffsets.js";
 import { barPlotStyle, defaultPgfplotsBarCycleStyle, defaultPgfplotsCycleMarkStyle, plotLineWidthOption } from "./plotStyle.js";
 import { createPgfplotsDateContext, normalizePgfplotsDateAxisOptions } from "./dateCoordinates.js";
 import { renderAxisFillBetween } from "./fillBetween.js";
@@ -226,7 +220,7 @@ export function renderPgfplotsAxisAsTikz(axisOptions, body, options = {}, diagno
   }
   if (axisBox && (axisOnTop || axisReplayModel || topView3D)) commands.push(axisBox);
   commands.push(...afterAxisMarks);
-  commands.push(...renderAxisLabels(barAxisLabelOptions(axisModel), axisModel.ranges, axisModel.geometry));
+  commands.push(...renderAxisLabels(axisModel.options, axisModel.ranges, axisModel.geometry, measuredTickTitleOffsets(axisModel)));
   commands.push(...renderLegendEntries(axisModel.options, axisModel.ranges, axisModel.geometry, axisModel.legendEntries, addplots, options));
   const parentBox = "tikzkit matrix parent axis";
   const matrixColorbar = axisModel.options["pgfplots matrix meta range"]
@@ -340,55 +334,6 @@ function renderCurrentAxisCoordinates(axisModel = {}) {
     commands.push(`\\coordinate (${name}.${anchor}) at (${formatCoordinate(point.x)},${formatCoordinate(point.y)});`);
   }
   return commands;
-}
-
-function barAxisLabelOptions(axisModel) {
-  const { options, ticks, geometry } = axisModel;
-  const grouped = options["pgfplots bar category axis"];
-  if (!(grouped || isPgfplotsIntervalPlot(options)) || !pgfplotsUsesNative2DText(options) || isMiddleAxis(options) ||
-    !pgfplotsCompatAtLeast(pgfplotsCompatLevel(options), "1.3")) return options;
-  const measured = { ...options };
-  for (const axis of ["x", "y"]) {
-    if (!options[`${axis}label`] || (!options[`${axis}ticklabels`] && (!grouped || options[`pgfplots symbolic ${axis} labels`])) || ticks[axis].disabled ||
-      options[`extra ${axis} ticks`] !== undefined || options[`${axis} axis label offset`] !== undefined) continue;
-    const labelStyle = [options["label style"], options[`${axis} label style`], options[`${axis}label style`]]
-      .filter(Boolean).join(",");
-    if (parseOptions(labelStyle).at !== undefined) continue;
-    const side = options[`${axis}ticklabel pos`] ?? options[`${axis} tick label pos`] ?? options.ticklabelpos ??
-      options["ticklabel pos"] ?? options["tick label pos"];
-    if (["upper", "top", "right"].includes(String(side).trim().toLowerCase())) continue;
-    const style = axisTickLabelStyleOptions(options, axis);
-    // Rotated, paragraph and explicitly anchored tick nodes need their full
-    // projected shape; keep those on the existing path until separately audited.
-    if (["rotate", "anchor", "shift", "xshift", "yshift", "text width", "align", "inner xsep", "inner ysep", "outer sep",
-      "minimum width", "minimum height", "minimum size"].some(key => style[key] !== undefined)) continue;
-    const fontCommand = pgfplotsRoleFontCommand("tick", options,
-      style.font ?? options[`${axis}ticklabel font`] ?? options[`${axis} tick label font`] ?? options["axis tick label font"]);
-    const font = parseTikzFontPatch(fontCommand);
-    const boxes = axisRenderedTickLabels(options, axis, options[`${axis}ticklabels`], ticks[axis].values,
-      axisTickNumberFormat(options, axis), options[`${axis}ticklabel`])
-      .map(text => {
-        const math = String(text).match(/^\$([^$]+)\$$/);
-        return math ? layoutNativeMath(math[1], { fontSizePt: font.sizePt, mathVersion: font.mathVersion,
-          preferNativeMath: true }) : layoutNativeText(text, font);
-      });
-    if (!boxes.length || boxes.some(box => !box)) continue;
-    const texPtPerCm = 72.27 / 2.54;
-    const innerSep = parseDimension(String(axisTickLabelInnerSep(options, axis) ?? "0.3333em"), {});
-    const tickLength = parseDimension(String(options["major tick length"] || options.tickwidth || "0.15cm"), {});
-    const alignment = normalizedTickAlignment(options, axis);
-    const tickProjection = tickLength * (alignment === "outside" ? 1 : alignment === "center" ? 0.5 : 0);
-    // PGFPlots measures the far edge of each tick node's path for `ticklabel cs`
-    // (pgfplotsticks.code.tex:460-496). The near anchor contributes one outer
-    // sep (half the default .4pt node line width), not a second far-side sep.
-    const extent = Math.max(...boxes.map(box => axis === "y" ? box.width : box.height + box.depth)) /
-      texPtPerCm + 2 * innerSep + parseDimension("0.2pt", {});
-    const offset = Number(options[`${axis} axis tick label distance`] !== undefined
-      ? parseDimension(String(options[`${axis} axis tick label distance`]), {}) : tickProjection) + extent;
-    const at = axis === "y" ? `${-offset / geometry.width},0.5` : `0.5,${-offset / geometry.height}`;
-    measured[`${axis} label style`] = `at={(axis description cs:${at})},${options[`${axis} label style`] || ""}`;
-  }
-  return measured;
 }
 
 function formatCoordinate(value) {
