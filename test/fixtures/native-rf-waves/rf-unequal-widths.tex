@@ -1,0 +1,14 @@
+\documentclass[border=2pt]{standalone}
+\usepackage{circuitikz}
+\begin{document}
+\begin{circuitikz}
+  \path[use as bounding box] (-1.6,-1.6) rectangle (5.7,2.1);
+  \ctikzset{RF/scale=1.25,monopoles/waves/width=.64,monopoles/harmonics/width=.32}
+  \node[waves,blue,text=magenta] (W) at (0,0) {$W$};
+  \node[harmonics,red,text=magenta] (H) at (4,0) {$H$};
+  \fill[teal] (W.top) circle[radius=.3mm];
+  \fill[teal] (W.right) circle[radius=.3mm];
+  \fill[teal] (H.top) circle[radius=.3mm];
+  \fill[teal] (H.left) circle[radius=.3mm];
+\end{circuitikz}
+\end{document}

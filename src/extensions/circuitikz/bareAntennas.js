@@ -1,4 +1,5 @@
-import { closePathCommand, createPathBuilder, lineToCommand, moveToCommand } from "../../engine/pathBuilder.js";
+import { closePathCommand, lineToCommand, moveToCommand } from "../../engine/pathBuilder.js";
+import { clippedWaveFan } from "./waveFan.js";
 import { bareAntennaKinds, monopoleBodyFill, monopoleComponentStroke, monopolePen, monopoleSettings,
   monopoleStep, scaleCm } from "./monopoles.js";
 
@@ -44,18 +45,8 @@ export function bareAntennaLocalAnchor(name, g) {
 // this same right-facing clip and path, independently of its saved waves anchor.
 function antennaWaves(kind, step) {
   const x = kind === "bareRXantenna" ? scaleCm(step, -5.2) : 0, y = step;
-  const end = x + scaleCm(step, 4.2);
-  const clipCommands = [moveToCommand(x, y), lineToCommand(end, 3 * step), lineToCommand(end, -step), closePathCommand()];
-  const halfStep = scaleCm(step, .5), path = createPathBuilder();
-  for (let n = 8; n > 2; n--) {
-    const r = n * halfStep, k = scaleCm(r, .55228475);
-    path.moveTo(x + r, y)
-      .curveTo(x + r, y + k, x + k, y + r, x, y + r)
-      .curveTo(x - k, y + r, x - r, y + k, x - r, y)
-      .curveTo(x - r, y - k, x - k, y - r, x, y - r)
-      .curveTo(x + k, y - r, x + r, y - k, x + r, y).closePath();
-  }
-  return { commands: path.build(), clipCommands };
+  return clippedWaveFan({ x, y, endX: x + scaleCm(step, 4.2), halfHeight: 2 * step,
+    radiusIncrement: scaleCm(step, .5), first: 8, last: 3 });
 }
 
 export function bareAntennaParts(g, options = {}, env = {}, style = {}) {

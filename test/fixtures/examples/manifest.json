@@ -9244,6 +9244,33 @@
       "externalSource": "doc/latex/circuitikz/circuitikzmanual.tex:4478-4495,5838-5855",
       "semanticOwner": "src/extensions/circuitikz/monopoleNodes.js",
       "features": ["dinantenna", "antenna", "named wire contacts", "inline node"]
+    },
+    {
+      "id": "rf-manual-overlay",
+      "title": "Waves and harmonics at a DIN antenna contact",
+      "source": "../native-rf-waves/rf-manual-overlay.tex",
+      "sourceCorpus": "Adapted from the TeX Live Circuitikz manual",
+      "externalSource": "doc/latex/circuitikz/circuitikzmanual.tex:5838-5856",
+      "semanticOwner": "src/extensions/circuitikz/rfWaves.js:rfWaveParts",
+      "features": ["waves", "harmonics", "dinantenna", "anchor=left", "xscale=2", "inherited pen width"]
+    },
+    {
+      "id": "rf-unequal-widths",
+      "title": "RF wavefronts, labels and anchors at unequal widths",
+      "source": "../native-rf-waves/rf-unequal-widths.tex",
+      "sourceCorpus": "TeX Live Circuitikz RF shape declarations",
+      "externalSource": "tex/generic/circuitikz/pgfcircmonopoles.tex:578-628,630-681",
+      "semanticOwner": "src/extensions/circuitikz/rfWaves.js:rfWaveGeometry/rfWaveLocalAnchor",
+      "features": ["waves", "harmonics", "RF/scale", "monopoles/waves/width", "monopoles/harmonics/width", "named anchors", "label color"]
+    },
+    {
+      "id": "rf-natural-harmonics",
+      "title": "Rotated harmonic wavefronts with natural bounds",
+      "source": "../native-rf-waves/rf-natural-harmonics.tex",
+      "sourceCorpus": "TeX Live Circuitikz RF shape declarations",
+      "externalSource": "tex/generic/circuitikz/pgfcircmonopoles.tex:630-681",
+      "semanticOwner": "src/extensions/circuitikz/waveFan.js:clippedWaveFan",
+      "features": ["shape=harmonics", "31 clipped circles", "rotate=-30", "natural picture bounds"]
     }
   ]
 }

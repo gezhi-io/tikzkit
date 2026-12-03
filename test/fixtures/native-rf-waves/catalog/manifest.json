@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "cases": [
+    {"id":"rf-manual-overlay","title":"DIN receiver and layered RF signal","source":"../rf-manual-overlay.tex","provenance":"TeX Live 2025 circuitikzmanual.tex:5840-5856, Matthias Jung, DL9MJ (2023). Keeps both DIN placements and the two active overlay statements at ant1.right, in their original order, including pen, xscale=2 and anchor=left. Spells the frequency in ordinary TeX math; omits the TV and its wiring."},
+    {"id":"rf-unequal-widths","title":"Independent RF drawing and anchor widths","source":"../rf-unequal-widths.tex","provenance":"pgfcircmonopoles.tex:51-52,580-681. Both shapes paint with waves/width, but their corner, text and named anchors use their own widths. Separate 7/31-circle inks, a 2:1 width setting, RF class scale, math labels and four measured anchor dots."},
+    {"id":"rf-natural-waves","title":"Quarter-turned waves, natural page","source":"../rf-natural-waves.tex","provenance":"pgfcircmonopoles.tex:580-631. Unframed, empty-label waves node, rotated 90 degrees. Natural page, triangular clip and visible seven-circle ink are checked separately."},
+    {"id":"rf-natural-harmonics","title":"Oblique harmonics, natural page","source":"../rf-natural-harmonics.tex","provenance":"pgfcircmonopoles.tex:633-681. Explicit shape=harmonics, rotated -30 degrees. Natural standalone survey, narrower triangular clip and 31-circle ink, no normalized alignment."},
+    {"id":"rf-audio-placement","title":"Scaled waves at two audio attachment points","source":"../rf-audio-placement.tex","provenance":"circuitikzmanual.tex:3737-3746. Positional slice only: the scaled left=5pt and right waves nodes use the measured north attachments from the actual microphone/amplifier/loudspeaker circuit. Teal dots mark the attachments. Orange ticks are 5.5 mm below the facing wave anchors, at exactly the same x positions. The native-only audio-anchors control verifies the original circuit; audio symbols are not browser coverage."}
+  ]
+}

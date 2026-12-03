@@ -3659,7 +3659,15 @@ function circuitikzMonopoleFrame(kind, options, env, localOptions = options, slo
   const matrix = affineTransform(a, b, c, d);
   const model = monopoleModel(kind);
   const box = model.shape === "ground" ? undefined : measureMonopoleText(text, options, env);
-  return { monopoleTransform: matrix, monopoleGeometry: model.geometry(kind, options, env, box) };
+  const geometry = model.geometry(kind, options, env, box);
+  // In core TikZ, left=5pt inserts an xshift at that exact point in the
+  // option list. Isolate its translation without counting ordinary shifts twice.
+  if (!env.positioningLoaded && nodeDirectionEntries(localOptions).some(([, value]) => value !== true && value !== "")) {
+    const placed = composeTransform(parent, localOptions, env, coreNodeGapTransform);
+    const gap = applyTransformVector(rotateVector(placed.x - local.x, placed.y - local.y, tilt), env.canvasTransform);
+    return { monopoleTransform: matrix, monopoleGeometry: geometry, coreDirectionGap: gap };
+  }
+  return { monopoleTransform: matrix, monopoleGeometry: geometry };
 }
 
 function saveCircuitikzMonopoleFrame(options, rawOptions, env, text, slope) {
@@ -7037,7 +7045,7 @@ function resolveSlopedInlineNodePoint(point, options = {}, size, env, rotation, 
   if (direction && !explicitAnchorOverridesDirection(options, direction)) anchor = positioningSelfAnchor(direction);
   if (!anchor && isTruthyTikzOption(options.auto)) anchor = autoInlineNodeUsesOppositeAnchor(options) ? "north" : "south";
   const shift = explicitNodeAnchorShift({ ...options, anchor }, size, env, rotation, textAnchorOffsets, shapeData);
-  const rotated = rotateVector(gap.x, gap.y, rotation);
+  const rotated = shapeData.coreDirectionGap ?? rotateVector(gap.x, gap.y, rotation);
   return roundPoint({
     x: point.x + rotated.x + shift.x + rotatedExplicitShift.x,
     y: point.y + rotated.y + shift.y + rotatedExplicitShift.y
@@ -11801,11 +11809,10 @@ function nodeAnchorShift(options = {}, size, sep, env, rotation = 0, textAnchorO
   if (ofAnchor === "explicit") return explicitNodeAnchorShift(options, size, env, rotation, textAnchorOffsets, shapeData);
   const direction = nodeDirectionEntries(options, env.positioningLoaded).at(-1)?.[0];
   if (direction) {
-    // Positioning gaps stay in page coordinates while the anchor-to-center
-    // vector follows the node rotation.
+    // The positioning library defers its gap; core direction keys insert a shift.
     const { x: gapX, y: gapY } = env.positioningLoaded
       ? positioningTransform(positioningShift(direction, options[direction], env), env, options)
-      : coreDirectionShift(direction, options[direction], sep, env);
+      : shapeData.coreDirectionGap ?? coreDirectionShift(direction, options[direction], sep, env);
     if (explicitAnchorOverridesDirection(options, direction)) {
       const explicit = explicitNodeAnchorShift(options, size, env, rotation, textAnchorOffsets, shapeData);
       return { x: gapX + explicit.x, y: gapY + explicit.y };
@@ -17142,7 +17149,14 @@ function polarOffset(point, angle, distance) {
   });
 }
 
-function composeTransform(parent, options = {}, env) {
+function coreNodeGapTransform(key, value, env) {
+  if (!/^(?:above|below|left|right|(?:above|below) (?:left|right))$/.test(key) || String(value).includes("of")) return null;
+  const distance = nodeDirectionDistance(value, 0, env);
+  return translationTransform(key.includes("left") ? -distance : key.includes("right") ? distance : 0,
+    key.includes("below") ? -distance : key.includes("above") ? distance : 0);
+}
+
+function composeTransform(parent, options = {}, env, extraOperation) {
   let current = normalizeTransform(parent);
   for (const [key, value] of Object.entries(options || {})) {
     if (key === "reset cm" && tikzBoolean(value)) {
@@ -17154,7 +17168,7 @@ function composeTransform(parent, options = {}, env) {
       // coordinate matrix. It is applied after normal coordinate resolution.
       continue;
     }
-    const operation = coordinateTransformOperation(key, value, env);
+    const operation = coordinateTransformOperation(key, value, env) ?? extraOperation?.(key, value, env);
     if (operation) current = multiplyTransforms(current, operation);
   }
   return current;

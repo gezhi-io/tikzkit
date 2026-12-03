@@ -10,8 +10,9 @@ export const scaleCm = (cm, factor) => pgfFixedMultiply(cm / pt, factor) * pt ||
 
 export const bareAntennaKinds = new Set(["bareantenna", "dinantenna", "bareTXantenna", "bareRXantenna"]);
 export const legacyAntennaKinds = new Set(["antenna", "txantenna", "rxantenna"]);
+export const rfWaveKinds = new Set(["waves", "harmonics"]);
 const shapes = new Set(["ground", "tlground", "rground", "tground", "sground", "nground",
-  "pground", "cground", "eground", "eground2", "vcc", "vee", ...bareAntennaKinds, ...legacyAntennaKinds]);
+  "pground", "cground", "eground", "eground2", "vcc", "vee", ...bareAntennaKinds, ...legacyAntennaKinds, ...rfWaveKinds]);
 export const isSupplyKind = kind => kind === "vcc" || kind === "vee";
 
 // vdd/vss are TikZ styles, not additional PGF shape declarations. Respect

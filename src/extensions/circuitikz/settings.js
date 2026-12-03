@@ -12,6 +12,7 @@ const keys = new Set(["bipoles/length", "bipoles/thickness", "bipoles/border mar
   "label distance", "label/align",
   "grounds/scale", "grounds/thickness", "grounds/fill", "monopoles/ground/width",
   "RF/scale", "RF/thickness", "RF/fill", "monopoles/dinantenna/width", "monopoles/dinantenna/height",
+  "monopoles/waves/width", "monopoles/harmonics/width",
   "power supplies/scale", "power supplies/thickness", "monopoles/vcc/width", "monopoles/vcc/arrow", "monopoles/vee/arrow",
   "monopoles/ground/connectionthickness", "monopoles/ground/thickness", "monopoles/rground/thickness", "monopoles/tground/thickness",
   "nodes width", "open poles fill", "poles/open fill opacity", "poles/full fill opacity", "color",

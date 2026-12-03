@@ -1,0 +1,13 @@
+\documentclass[border=2pt]{standalone}
+\usepackage{circuitikz}
+\begin{document}
+\begin{circuitikz}[european]
+  \path[use as bounding box] (-.9,-1.4) rectangle (4.5,1.6);
+  \draw(0,0) node [dinantenna](ant1){};
+  \draw[thick](ant1.south) -- ++(0,-1)
+    node[anchor=south west](){$f=145.9\,\mathrm{MHz}$};
+  \draw(3.5,0) node [dinantenna](ant2){};
+  \draw[gray](ant1.right) node[harmonics, xscale=2, anchor=left](){};
+  \draw[thick](ant1.right) node[waves, xscale=2, anchor=left](){};
+\end{circuitikz}
+\end{document}

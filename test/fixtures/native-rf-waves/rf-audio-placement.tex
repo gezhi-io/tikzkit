@@ -1,0 +1,17 @@
+\documentclass[border=2pt]{standalone}
+\usepackage{circuitikz}
+\begin{document}
+\begin{circuitikz}
+  \path[use as bounding box] (-2.4,.1) rectangle (4.3,1.9);
+  % Actual audio circuit attachment points, measured by the native control.
+  \coordinate (M) at (-23.90015pt,28.45274pt);
+  \coordinate (L) at (72.839pt,28.45274pt);
+  \node[waves,blue,scale=0.7,left=5pt] (P) at (M.north) {};
+  \node[waves,red,scale=0.7,right] (Q) at (L.north) {};
+  % Preserve the anchor abscissas without overpainting any part of a wave.
+  \draw[orange] (P.east) ++(0,-5.5mm) -- ++(0,-1.8mm);
+  \draw[orange] (Q.west) ++(0,-5.5mm) -- ++(0,-1.8mm);
+  \fill[teal] (M.north) circle[radius=.24mm];
+  \fill[teal] (L.north) circle[radius=.24mm];
+\end{circuitikz}
+\end{document}

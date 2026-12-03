@@ -47,9 +47,10 @@ inline antenna at the end of a wire.
   same text and graphics engines as the rest of the picture. An empty node
   does not invent an antenna label.
 
-The package remains **partial**. Standalone `waves` and `harmonics` nodes,
-TV and microstrip components, arbitrary user-defined RF shapes and wrapped
-label typography are not covered by this acceptance.
+The package remains **partial**. Standalone `waves` and `harmonics` nodes have a
+[separate native comparison](2026-12-03-circuitikz-rf-waves.md). TV and microstrip
+components, arbitrary user-defined RF shapes and wrapped label typography are
+not covered by this antenna acceptance.
 
 ## Browser evidence
 
