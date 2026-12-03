@@ -11,22 +11,23 @@ export function withAxisMathDiagnostics(diagnostics, callback) {
   try { return callback(); } finally { axisDiagnostics = previous; }
 }
 
-export function evaluateAxisExpressionResult(expression, x, axisOptions = {}, variables = {}) {
+export function evaluateAxisExpressionResult(expression, x, axisOptions = {}, variables = {}, { allowUnboundedResult = false } = {}) {
   const trigFormat = String(axisOptions["trig format"] || "").trim().toLowerCase();
   const radianTrig = trigFormat === "rad" || trigFormat === "radians";
   const scope = Object.create(null, {
+    ...(allowUnboundedResult && { nan: { value: NaN }, inf: { value: Infinity } }),
     ...Object.getOwnPropertyDescriptors(variables || {}),
     x: { value: x, configurable: true, enumerable: true }
   });
   return evaluateRestrictedExpression(expression, scope, {
-    pgfTrig: true, radianTrig, recoverZeroDivision: true,
+    pgfTrig: true, radianTrig, recoverZeroDivision: !allowUnboundedResult, allowUnboundedResult,
     fixedPointRounding: String(axisOptions["use fpu"] ?? "true").trim() === "false",
     declarations: axisOptions["pgfplots declared functions"] || []
   });
 }
 
 export function evaluateAxisExpression(expression, x, axisOptions = {}, variables = {}, options = {}) {
-  return mathResultValue(evaluateAxisExpressionResult(expression, x, axisOptions, variables), { diagnostics: axisDiagnostics, ...options });
+  return mathResultValue(evaluateAxisExpressionResult(expression, x, axisOptions, variables, options), { diagnostics: axisDiagnostics, ...options });
 }
 
 export function evaluateAxisExpressionAtSample(expression, x, axisOptions = {}, context = {}) {
@@ -35,9 +36,9 @@ export function evaluateAxisExpressionAtSample(expression, x, axisOptions = {}, 
   // recovery probe. It must not leak into the next plot's expression scope.
   const variablesAt = value => context.sampleVariable
     ? { ...context.variables, [context.sampleVariable]: value } : context.variables;
-  const result = evaluateAxisExpressionResult(expression, x, axisOptions, variablesAt(x));
+  const result = evaluateAxisExpressionResult(expression, x, axisOptions, variablesAt(x), context);
   const value = result.value;
-  if (Number.isFinite(value)) return value;
+  if (result.ok) return value;
 
   const { domain, index, samples } = context;
   if (!domain || samples < 2 || (index !== 0 && index !== samples - 1)) return mathResultValue(result, context);

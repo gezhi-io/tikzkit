@@ -5,9 +5,10 @@ import { roundAxisRange } from "./format.js";
 import { pgfplotsPlotRangePoints } from "./intervalPlots.js";
 import { isAxisQuiverPlot, parseQuiverOptions, quiverScale, quiverUpdatesLimits } from "./quiverOptions.js";
 import { isLogAxis } from "./ranges.js";
-import { axisLogBase, axisPointIsValidForScale, axisValueIsValidForScale } from "./logAxis.js";
+import { axisLogBase, axisPointIsValidForScale, axisValueIsValidForScale, nativeLogRegisterBase } from "./logAxis.js";
 import { samplePgfplotsSurfaceDomain } from "./sampling.js";
 import { errorBarEndpoints, resolvePlotErrorBars } from "./errorBars.js";
+import { applyDomainFilters, compileDomainFilters } from "./domainFilters.js";
 
 export const PGFPLOTS_DEFAULT_ENLARGE_LIMITS = 0.1;
 export const PGFPLOTS_DEFAULT_FUNCTION_DOMAIN = "-5:5";
@@ -121,25 +122,26 @@ export function computeAxisRanges(axisOptions, addplots, { enlargeZ = true, ...o
         }
         continue;
       }
-      const points = sampleFunctionDataPoints(plot, axisOptions, errorBars
+      const filtered = filteredSampledPlotPoints(plot, axisOptions, options);
+      const points = (filtered ?? sampleFunctionDataPoints(plot, axisOptions, errorBars
         ? { pgfplotsSamples: options.pgfplotsSamples || 25, pgfplotsMaxSamples: 1200 }
-        : { pgfplotsSamples: 80 })
+        : { pgfplotsSamples: 80 }))
         .filter((point) => axisPointIsValidForScale(point, axisOptions));
       surveyErrors(points, errorBars);
       if (!hasExplicitXMin) xMin = Math.min(xMin, ...points.map((point) => point.x));
       if (!hasExplicitXMax) xMax = Math.max(xMax, ...points.map((point) => point.x));
       if (!hasExplicitYMin) yMin = Math.min(yMin, ...points.map((point) => point.y));
       if (!hasExplicitYMax) yMax = Math.max(yMax, ...points.map((point) => point.y));
-      if (!points.length && !hasExplicitXMin) xMin = Math.min(xMin, plotDomain.start);
-      if (!points.length && !hasExplicitXMax) xMax = Math.max(xMax, plotDomain.end);
-      if (points.length) {
-        continue;
+      if (!points.length && !filtered) {
+        if (!hasExplicitXMin) xMin = Math.min(xMin, plotDomain.start);
+        if (!hasExplicitXMax) xMax = Math.max(xMax, plotDomain.end);
       }
     }
     if (plot.type === "parametric") {
       const parametricPoints = isSurfacePlot(plot, axisOptions)
         ? sampleParametricSurfaceGrid(plot, axisOptions, options).grid.flat().filter(Boolean)
-        : sampleParametricDataPoints(plot, axisOptions, errorBars ? options : { pgfplotsSamples: 80 });
+        : filteredSampledPlotPoints(plot, axisOptions, options) ??
+          sampleParametricDataPoints(plot, axisOptions, errorBars ? options : { pgfplotsSamples: 80 });
       surveyErrors(parametricPoints, errorBars);
       for (const point of parametricPoints) {
         if (!axisPointIsValidForScale(point, axisOptions)) continue;
@@ -161,6 +163,13 @@ export function computeAxisRanges(axisOptions, addplots, { enlargeZ = true, ...o
         }
       }
     }
+  }
+  // PGFPlots resets BOTH registers to 0:1 if a restricted 2D axis has no
+  // complete range. A wholly rejected series beside a valid one adds nothing.
+  if (![xMin, xMax, yMin, yMax].every(Number.isFinite) && !addplots.some(plot => plot.is3d) &&
+      addplots.some(plot => compileDomainFilters(plot.options, axisOptions).active)) {
+    [xMin, xMax] = xLog ? [1, nativeLogRegisterBase(axisOptions, "x")] : [0, 1];
+    [yMin, yMax] = yLog ? [1, nativeLogRegisterBase(axisOptions, "y")] : [0, 1];
   }
   // PGF enlarges the surveyed log limits before its empty-range fallback.
   const log2D = (xLog || yLog) && !axisOptions["pgfplots 3d surface"] && !addplots.some(plot => plot.is3d);
@@ -327,10 +336,34 @@ function linePlotSamples(plot, axisOptions, options) {
   return { values: sampleDomain(plotDomain, count), domain: plotDomain };
 }
 
+const filteredSamplesByPlot = new WeakMap();
+
+// Native serializes the accepted observations once, then replays them. In
+// particular the denser unfiltered limit survey is not a sampling grid here.
+export function filteredSampledPlotPoints(plot, axis = {}, options = {}) {
+  if (plot.is3d || (plot.type !== "function" && plot.type !== "parametric")) return null;
+  const plan = compileDomainFilters(plot.options, axis);
+  if (!plan.active) return null;
+  const count = options.pgfplotsSamples || 25, max = options.pgfplotsMaxSamples || 1200;
+  const { domain } = options;
+  const saved = filteredSamplesByPlot.get(plot);
+  if (saved && saved.axis === axis && saved.count === count && saved.max === max && saved.domain === domain) return saved.points;
+  const sample = plot.type === "parametric" ? sampleParametricDataPoints : sampleFunctionDataPoints;
+  // Keep every observation, including an undefined endpoint: a finite-value
+  // recovery or an early discard would hide the row from the filter chain.
+  const rows = sample(plot, axis, { domain, pgfplotsSamples: count, pgfplotsMaxSamples: max,
+    scalarSurvey: true, allowUnboundedResult: true });
+  rows.forEach((row, i) => { row.sourceIndex = i; });
+  const points = applyDomainFilters(rows, plan);
+  filteredSamplesByPlot.set(plot, { axis, count, max, domain, points });
+  return points;
+}
+
 export function sampleFunctionDataPoints(plot, axisOptions = {}, options = {}) {
   const { values: sampleValues, domain: contextDomain } = linePlotSamples(plot, axisOptions, options);
   const values = evaluateAxisExpressionSamples(plot.expression, sampleValues, axisOptions, {
-    domain: options.scalarSurvey ? undefined : contextDomain, sampleVariable: sampleVariable(plot, axisOptions)
+    domain: options.scalarSurvey ? undefined : contextDomain, sampleVariable: sampleVariable(plot, axisOptions),
+    allowUnboundedResult: options.allowUnboundedResult
   });
   if (options.scalarSurvey) return sampleValues.map((x, i) => ({ x, y: values[i] }));
   const jump = String(plot.options["unbounded coords"] ?? axisOptions["unbounded coords"] ?? "discard").trim() === "jump";
@@ -388,7 +421,7 @@ export function parseSamplesAt(raw) {
 
 export function sampleParametricDataPoints(plot, axisOptions = {}, options = {}) {
   const { values } = linePlotSamples(plot, axisOptions, options);
-  const context = { sampleVariable: sampleVariable(plot, axisOptions) };
+  const context = { sampleVariable: sampleVariable(plot, axisOptions), allowUnboundedResult: options.allowUnboundedResult };
   const series = expr => evaluateAxisExpressionSamples(expr, values, axisOptions, context);
   const xs = series(plot.xExpression), ys = series(plot.yExpression);
   const zs = plot.is3d && plot.zExpression !== undefined ? series(plot.zExpression) : [];

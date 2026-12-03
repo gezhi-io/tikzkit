@@ -120,7 +120,7 @@ export function stripTexComments(input = "") {
 function setParsedOption(options, key, value) {
   key = normalizePositioningKey(key);
   if (key === "/pgf/tips") key = "tips";
-  if (key === "draw" || key === "fill" || key === "double" || positioningRegisterName(key) || automataParameterName(key) || petriAppendKey(key) || pictureHookKey(key)) return setOrderedOption(options, key, value);
+  if (key === "draw" || key === "fill" || key === "double" || positioningRegisterName(key) || automataParameterName(key) || petriAppendKey(key) || pictureHookKey(key) || pgfplotsCoordinateFilterKey(key)) return setOrderedOption(options, key, value);
   if (key === "pattern" || key === "/tikz/pattern") {
     // PGF's empty/none forms only toggle filling. Keep that action distinct
     // from selecting ink so a bare key cannot shadow a scoped tile name.
@@ -1289,6 +1289,13 @@ function petriAppendKey(key) {
     /^tikzkit prior (tokens|colored tokens|structured tokens) \d+$/.exec(key)?.[1];
 }
 
+// A restrict key appends a coordinate filter; repeated keys are actions,
+// including when they arrive through a named style.
+export function pgfplotsCoordinateFilterKey(key) {
+  if (key.startsWith("tikzkit prior ")) key = key.slice(14).replace(/ \d+$/, "");
+  return /^(?:\/pgfplots\/)?(restrict [xy] to domain\*?|[xy] filter\/\.(?:append )?expression)$/.exec(key)?.[1];
+}
+
 export function pictureHookKey(key) {
   if (key.startsWith("tikzkit prior ")) key = key.slice(14).replace(/ \d+$/, "");
   if (key.startsWith("/tikz/")) key = key.slice(6);
@@ -1300,7 +1307,7 @@ function setOrderedOption(options, key, value) {
   key = automataParameterName(key) ?? key;
   if (preserveAutomataWrite(options, key, value)) return;
   if (key === "/pgf/tips") key = "tips";
-  const register = positioningRegisterName(key) ?? petriAppendKey(key) ?? pictureHookKey(key);
+  const register = positioningRegisterName(key) ?? petriAppendKey(key) ?? pictureHookKey(key) ?? pgfplotsCoordinateFilterKey(key);
   if (register) {
     key = register;
     if (Object.hasOwn(options, key)) {

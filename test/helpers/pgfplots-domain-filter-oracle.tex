@@ -1,0 +1,22 @@
+% Loaded by the optional replay. Measure the actual sharp plot relative to
+% its lower-left corner; PGF's soft path uses absolute TeX dimensions.
+\documentclass{article}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\makeatletter
+\def\DFpath{%
+  \begingroup
+  \pgfgetpath\DFsaved
+  \pgfplotspointrelaxisxy{0}{0}%
+  \edef\DFleft{\the\pgf@x}\edef\DFbottom{\the\pgf@y}%
+  \def\DFvertex##1##2##3{%
+    \pgf@x=\dimexpr##2-\DFleft\relax
+    \pgf@y=\dimexpr##3-\DFbottom\relax
+    \typeout{DFP|\DFid|##1|\strip@pt\pgf@x|\strip@pt\pgf@y}}%
+  \def\pgfsyssoftpath@movetotoken{\DFvertex{M}}%
+  \def\pgfsyssoftpath@linetotoken{\DFvertex{L}}%
+  \DFsaved
+  \endgroup}
+\def\DFlimits{%
+  \typeout{DFR|\DFid|\pgfkeysvalueof{/pgfplots/xmin}|\pgfkeysvalueof{/pgfplots/xmax}|\pgfkeysvalueof{/pgfplots/ymin}|\pgfkeysvalueof{/pgfplots/ymax}}}
+\makeatother

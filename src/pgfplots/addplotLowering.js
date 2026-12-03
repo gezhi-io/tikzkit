@@ -22,6 +22,7 @@ import { axisPlotHandler } from "./plotHandler.js";
 import { selectPlotColor, selectPlotStyle } from "./plotStyle.js";
 import { isSurfacePlot } from "./rangeResolver.js";
 import { sampledAddplotData } from "./addplotData.js";
+import { compileDomainFilters } from "./domainFilters.js";
 import { isAxisQuiverPlot, renderAxisQuiverPlot } from "./quiver.js";
 import {
   isAxisLinePatchPlot,
@@ -176,7 +177,10 @@ function mapPlotPoints(points, plot, geometry) {
 
 function coordinatePlotSamples(plot, axisOptions) {
   const rows = plot.coordinateRows ?? plot.points.rows;
-  const breakAtRows = rows?.length > 1 && pgfplotsEmptyLineBreaks(plot.options["empty line"] ?? axisOptions["empty line"],
+  const emptyLine = plot.options["empty line"] ?? axisOptions["empty line"];
+  // The gnuplot 'u' handler specifically tests for "jump"; unlike a blank
+  // coordinate line it passes "nan" to the ordinary unbounded point policy.
+  const breakAtRows = rows?.length > 1 && !(plot.source === "gnuplot" && emptyLine === "nan") && pgfplotsEmptyLineBreaks(emptyLine,
     plot.options["compat/empty line"] ?? axisOptions["compat/empty line"] ?? pgfplotsCompatLevel(axisOptions, plot.options));
   const stream = breakAtRows ? rows.flatMap((row, i) =>
     i && row.length ? [{ ...row[0], breakBefore: true }, ...row.slice(1)] : row) : plot.points;
@@ -287,6 +291,9 @@ function clipPlotSamples(valid, plot, axisOptions, clipRanges) {
   // PGF clips the painted path. Clipping the sample chords instead can
   // erase visible step corners, change spline tangents or truncate fills.
   const opts = plot.options;
+  // Like a prepared coordinate plot, replay the filtered vertices intact and
+  // clip the stroke to the viewport. Chord clipping coalesces clamped rows.
+  if (!plot.is3d && compileDomainFilters(opts, axisOptions).active) return valid;
   const handler = axisPlotHandler(opts, axisOptions);
   if (isStepPlotHandler(handler) || handler === "smooth" || handler === "smooth cycle" ||
       plot.closedCycle || plot.pathCycle || plot.fillAnchor ||

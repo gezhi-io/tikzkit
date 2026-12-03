@@ -1,10 +1,12 @@
-import { parseDomain, PGFPLOTS_DEFAULT_FUNCTION_DOMAIN, sampleFunctionDataPoints, sampleParametricDataPoints } from "./rangeResolver.js";
+import { filteredSampledPlotPoints, parseDomain, PGFPLOTS_DEFAULT_FUNCTION_DOMAIN, sampleFunctionDataPoints, sampleParametricDataPoints } from "./rangeResolver.js";
 
 const samplesByGeometry = new WeakMap();
 
 // Survey and paint consume the same unclipped observations. In particular a
 // numeric soft clip must not evaluate an unnamed or stochastic function again.
 export function sampledAddplotData(plot, axis, geometry, options = {}) {
+  const filtered = filteredSampledPlotPoints(plot, axis, options);
+  if (filtered) return filtered;
   const cache = samplesByGeometry.get(geometry);
   const saved = cache?.get(plot);
   const { pgfplotsSamples: count, pgfplotsMaxSamples: max, domain, scalarSurvey } = options;

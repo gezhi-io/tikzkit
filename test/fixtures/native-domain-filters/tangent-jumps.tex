@@ -1,0 +1,13 @@
+\documentclass[border=2pt]{standalone}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\begin{document}
+\begin{tikzpicture}
+  \path[use as bounding box] (-.4,-.4) rectangle (7.6,4.4);
+  \begin{axis}[width=72mm,height=40mm,scale only axis,enlargelimits=false,
+      xmin=-4.65,xmax=4.65,ymin=-12,ymax=12,xtick=\empty,ytick=\empty,
+      restrict y to domain=-10:10,domain=-4.5:4.5,samples=91]
+    \addplot[blue,mark=none] {tan(deg(x))};
+  \end{axis}
+\end{tikzpicture}
+\end{document}

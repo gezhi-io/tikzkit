@@ -9,16 +9,29 @@ export function sampleRawGnuplotAddplot(rawSource, diagnostics = []) {
   try {
     const runtime = createRawGnuplotRuntime(program);
     const xRange = evaluateRawGnuplotRange(program.plot.xRange || program.xRange, runtime) || { start: 0, end: 1 };
-    const yRange = evaluateRawGnuplotRange(program.yRange, runtime);
+    // Validate the setting, but do not clip a gnuplot table to its yrange.
+    // PGFPlots reads finite 'o' rows just like 'i'; only 'u' is undefined.
+    evaluateRawGnuplotRange(program.yRange, runtime);
     const samples = evaluateRawGnuplotSamples(program.samples, runtime);
     const points = [];
+    const rows = [];
+    let rowStart = 0;
     for (let index = 0; index < samples; index += 1) {
       const t = samples === 1 ? 0 : index / (samples - 1);
-      const x = xRange.start + (xRange.end - xRange.start) * t;
-      const y = runtime.evaluate(program.plot.expression, { x });
-      if (!Number.isFinite(y)) continue;
-      if (yRange && (y < yRange.start || y > yRange.end)) continue;
-      points.push({ x: roundPlotNumber(x), y: roundPlotNumber(y), raw: `(${roundPlotNumber(x)},${roundPlotNumber(y)})` });
+      const sample = xRange.start + (xRange.end - xRange.start) * t;
+      const value = runtime.evaluate(program.plot.expression, { x: sample });
+      const x = roundPlotNumber(sample), y = Number.isFinite(value) ? roundPlotNumber(value) : NaN;
+      points.push({ x, y, raw: `(${x},${Number.isNaN(y) ? "nan" : y})`, sourceIndex: index });
+      if (Number.isNaN(y)) {
+        // The file reader's empty-line=jump mode treats 'u' as a run
+        // boundary. Other modes pass the undefined observation to the filters.
+        rows.push(points.slice(rowStart));
+        rowStart = points.length;
+      }
+    }
+    if (rows.length) {
+      if (rowStart < points.length) rows.push(points.slice(rowStart));
+      Object.defineProperty(points, "rows", { value: rows });
     }
     return points;
   } catch (error) {
@@ -74,7 +87,7 @@ function parseRawGnuplotAddplotStatement(source, start, diagnostics) {
   const points = sampleRawGnuplotAddplot(raw.content, diagnostics);
   if (!points.length) return null;
   const rawOptions = source.slice(optionsStart, options.end);
-  const coordinates = points.map((point) => `(${formatPointNumber(point.x)},${formatPointNumber(point.y)})`).join(" ");
+  const coordinates = (points.rows ?? [points]).map(row => row.map(point => point.raw).join(" ")).join("\n\n");
   return {
     replacement: `\\addplot${suffix}${rawOptions} coordinates {${coordinates}}`,
     end: raw.end
@@ -218,10 +231,6 @@ function isBoundary(source, index) {
 
 function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function formatPointNumber(value) {
-  return String(roundPlotNumber(value));
 }
 
 function evaluateRawGnuplotRange(range, runtime) {

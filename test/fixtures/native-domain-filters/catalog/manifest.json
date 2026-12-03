@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "cases": [
+    {"id":"coordinates-scope","title":"Coordinate jumps and plot-local x clamp","source":"../coordinates-scope.tex","provenance":"TeX Live 2025 PGFPlots manual, pgfplots.reference.2dplots.tex:2771-2804, and pgfplots.reference.coordfiltering.tex:352-375. The red series retains the eight manual x values and seven finite y values; (40,inf) becomes (40,1200) so the axis filter creates that break. A descending blue control adds a plot-local starred x clamp before the red series; both inherit the y range, including its endpoints."},
+    {"id":"tangent-jumps","title":"The manual tangent, sampled by PGF","source":"../tangent-jumps.tex","provenance":"pgfplots.reference.coordfiltering.tex:377-395. Retains the tangent in radians and axis-level restrict y to domain=-10:10. Replaces the manual's external gnuplot with the native PGF expression tan(deg(x)), 91 samples from -4.5 to 4.5, none at a pole. Fixed axes expose any false connecting stroke."},
+    {"id":"semilogy-table","title":"Table values clamped after the base-2 logarithm","source":"../semilogy-table.tex","provenance":"pgfplots.reference.coordfiltering.tex:216-225,352-375 and pgfplots.reference.errorbars.tex:204-213. Preserves the seven manual y values in order; uses row ordinals for readable spacing, omits error bars, and applies a plot-level starred y filter on a base-2 semilogy axis. No preclamping in the input."}
+  ]
+}

@@ -285,3 +285,8 @@ texPackage.features.push("Sampled fixed and interval bars with independent marke
 texPackage.implementedBy += "; src/pgfplots/bars.js; src/pgfplots/addplotLowering.js:sampled bar replay";
 texPackage.localSourceReviewedLatest += "; pgfplotscoordprocessing.code.tex:7544-7590 (projected coordinate replay); pgfplotsplothandlers.code.tex:688-691 (stream restarts); pgflibraryplothandlers.code.tex:400-607 (rectangle and interval handlers)";
 texPackage.registryNoteSuffixLatest += " Sampled bar plots paint rectangles rather than chords and preserve raw observations for markers, including the final interval boundary. Scope and visual evidence: docs/qa/2026-11-26-bar-plots.md.";
+
+texPackage.features.push("Ordered 2D x/y coordinate filters with jumps, clamped observations and prepared logarithmic registers");
+texPackage.registryImplementedByLatest += ";src/pgfplots/domainFilters.js:compileDomainFilters/applyDomainFilters;src/pgfplots/surveyLog.js:surveyLogTransform;src/pgfplots/rangeResolver.js:filteredSampledPlotPoints";
+texPackage.localSourceReviewedLatest += "; pgfplots.code.tex:2219-2288,10099-10125 (restriction keys and log bases); pgfplotsplothandlers.code.tex:1143-1200 (prepare, filter x then y, test boundedness); pgfplotscoordprocessing.code.tex:2223-2256 (fixed base conversion); pgflibraryfpu.code.tex:2024-2045 and pgfmathfunctions.basic.code.tex:336-499 (native log register)";
+texPackage.registryNoteSuffixLatest += " Ordinary 2D PGFPlots series apply ordered x/y domain filters before surveying limits or drawing paths and marks. Unstarred restrictions jump, starred restrictions clamp, and log restrictions compare the prepared PGF register. See docs/qa/2026-12-03-pgfplots-domain-filters.md for examples and limits.";

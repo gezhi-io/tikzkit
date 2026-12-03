@@ -8,7 +8,7 @@ import { filledPlotPaint } from "./filledPlotPaint.js";
 import { mergePgfplotsOptionMaps } from "./namedOptions.js";
 import { axisPlotHandler } from "./plotHandler.js";
 import { plotStrokeWidthCm } from "./plotStyle.js";
-import { sampleFunctionDataPoints, sampleParametricDataPoints } from "./rangeResolver.js";
+import { filteredSampledPlotPoints, sampleFunctionDataPoints, sampleParametricDataPoints } from "./rangeResolver.js";
 import { pgfplotsStackAxis } from "./stackedPlots.js";
 
 export function sampleFunctionBars(plots, axisOptions, options = {}) {
@@ -18,10 +18,11 @@ export function sampleFunctionBars(plots, axisOptions, options = {}) {
     if (!["x", "y"].some(dir => isAxisBarPlot(axisOptions, plot.options, dir))) return plot;
     // Replay the same observed stream for limits, tick=data, bars and marks.
     const sample = plot.type === "function" ? sampleFunctionDataPoints : sampleParametricDataPoints;
-    const points = sample(plot, axisOptions,
+    const filtered = filteredSampledPlotPoints(plot, axisOptions, options);
+    const points = filtered ?? sample(plot, axisOptions,
       { pgfplotsSamples: options.pgfplotsSamples || 25, pgfplotsMaxSamples: 1200 });
-    return filterUnboundedCoordinates([{ ...plot, type: "coordinates", source: "expression",
-      points, coordinateRows: [points] }], axisOptions)[0];
+    const coordinates = { ...plot, type: "coordinates", source: "expression", points, coordinateRows: [points] };
+    return filtered ? coordinates : filterUnboundedCoordinates([coordinates], axisOptions)[0];
   });
 }
 

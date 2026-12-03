@@ -1,5 +1,5 @@
 import { parseOptions, splitTopLevel, stripTexComments } from "../engine/options.js";
-import { axisNumber, parseCoordinateList, parsePgfplotsPointMeta, setExplicitPointError } from "./coordinates.js";
+import { axisNumber, parseCoordinateList, parsePgfplotsPointMeta, setExplicitPointError, surveyCoordinateNumber } from "./coordinates.js";
 import { parsePgfplotsDateCoordinate } from "./dateCoordinates.js";
 import { sampleRawGnuplotAddplot } from "./gnuplot.js";
 import { expandPgfplotsNamedOptions } from "./namedOptions.js";
@@ -291,8 +291,8 @@ export function parsePgfplotsTablePoints(content, tableOptions = {}, diagnostics
     const rawY = String(row[yIndex] ?? "").trim();
     const dateX = parsePgfplotsDateCoordinate(rawX, "x", parserOptions.pgfplotsDateContext);
     const dateY = parsePgfplotsDateCoordinate(rawY, "y", parserOptions.pgfplotsDateContext);
-    const x = dateX === null ? axisNumber(rawX, NaN) : dateX;
-    const y = dateY === null ? axisNumber(rawY, NaN) : dateY;
+    const x = dateX === null ? surveyCoordinateNumber(rawX) : dateX;
+    const y = dateY === null ? surveyCoordinateNumber(rawY) : dateY;
     const columns = Object.fromEntries(headers.map((header, i) => [header, row[i]]).filter(([header]) => header));
     const point = { x, y, raw: `(${rawX},${rawY})`, columns };
     if (dateX !== null || dateY !== null) {

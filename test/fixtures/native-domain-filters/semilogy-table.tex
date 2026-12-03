@@ -1,0 +1,21 @@
+\documentclass[border=2pt]{standalone}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\begin{document}
+\begin{tikzpicture}
+  \path[use as bounding box] (-.4,-.4) rectangle (7.6,4.4);
+  \begin{semilogyaxis}[width=72mm,height=40mm,scale only axis,enlargelimits=false,
+      xmin=-.5,xmax=6.5,ymin=16,ymax=262144,log basis y=2,xtick=\empty,ytick=\empty]
+    \addplot[red,mark=*,mark size=1.3pt,restrict y to domain*=7:15] table[x=i,y=value] {
+      i value
+      0 32
+      1 64
+      2 128
+      3 1024
+      4 32068
+      5 64000
+      6 128000
+    };
+  \end{semilogyaxis}
+\end{tikzpicture}
+\end{document}

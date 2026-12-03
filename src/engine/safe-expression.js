@@ -231,7 +231,9 @@ export function evaluateRestrictedExpression(expression, variables = {}, options
       const denominator = interpret(ast.right, state, 0);
       if (Number.isFinite(numerator) && Number.isFinite(denominator) && Math.abs(numerator) < 1e-12 && Math.abs(denominator) < 1e-12) value = 0;
     }
-    return Number.isFinite(value)
+    // Survey filters can deliberately return nan/inf for a later filter.
+    // Parse, binding and resource errors above remain ordinary diagnostics.
+    return Number.isFinite(value) || options.allowUnboundedResult
       ? { ok: true, value }
       : mathFailure(source, "math-nonfinite", "Math expression did not produce a finite number.");
   } catch (error) {

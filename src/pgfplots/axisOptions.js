@@ -1,6 +1,7 @@
 import { parseOptions, splitTopLevel } from "../engine/options.js";
 import { parseTikzFontPatch } from "../tex/fontSpec.js";
 import { pgfplotsLibraryCatalog } from "./libraries/index.js";
+import { inheritPgfplotsOptions } from "./namedOptions.js";
 export { parsePgfplotsColormaps } from "./colormap.js";
 
 export const PGFPLOTS_LIBRARY_SUPPORT = pgfplotsLibraryCatalog;
@@ -124,7 +125,7 @@ export function collectPgfplotsLibraries(source) {
 }
 
 export function collectPgfplotsSetOptions(source) {
-  const options = {};
+  let options = {};
   let output = "";
   let index = 0;
   const text = String(source || "");
@@ -141,7 +142,7 @@ export function collectPgfplotsSetOptions(source) {
       index += 1;
       continue;
     }
-    Object.assign(options, parseOptions(body.content));
+    options = inheritPgfplotsOptions(options, parseOptions(body.content));
     index = body.end;
     if (text[index] === ";") index += 1;
   }

@@ -1,6 +1,6 @@
 import { createAxisModel } from "./axis.js";
 import { parseDimension } from "../engine/math.js";
-import { parseOptions, splitTopLevel, styleDefinitionsFromOptions } from "../engine/options.js";
+import { parseOptions, pgfplotsCoordinateFilterKey, splitTopLevel, styleDefinitionsFromOptions } from "../engine/options.js";
 import { parseTikzFontPatch } from "../tex/fontSpec.js";
 import { layoutNativeText } from "../tex/textBox.js";
 import { layoutNativeMath } from "../tex/mathBox.js";
@@ -35,7 +35,7 @@ import { renderAxisFillBetween } from "./fillBetween.js";
 import { lowerPgfplotsPlotReferences } from "./plotReferences.js";
 import { pgfplotsStackedRenderEntries, preparePgfplotsStackedPlots } from "./stackedPlots.js";
 import { normalizePgfplotsAreaOptions, pgfplotsUsesAreaCycle } from "./areaPlots.js";
-import { enlarge3DZLimits, sampleFunctionDataPoints, sampleParametricDataPoints } from "./rangeResolver.js";
+import { enlarge3DZLimits, filteredSampledPlotPoints, sampleFunctionDataPoints, sampleParametricDataPoints } from "./rangeResolver.js";
 import { sampleFunctionBars, withBarCategoryTicks, withBarGroups } from "./bars.js";
 
 // Retain the old CMU paint-box allowance only for non-native text. Native
@@ -64,9 +64,12 @@ export function renderPgfplotsAxisAsTikz(axisOptions, body, options = {}, diagno
   // Matrix topology includes invisible cells. Survey the intact scanlines,
   // after symbolic coordinates resolve but before normal curve filtering.
   const matrix = prepareMatrixPlots(symbolic.axisOptions, boxplots, diagnostics, options.pgfplotsStyleDefinitions);
-  const finitePlots = filterUnboundedCoordinates(matrix.addplots, matrix.axisOptions);
+  // A cycle or an every-axis-plot style can install a survey filter as well
+  // as a paint style. Resolve it before computing limits or stacking tuples.
+  const styledPlots = applyPgfplotsCycleStyles(matrix.addplots, matrix.axisOptions, options);
+  const finitePlots = filterUnboundedCoordinates(styledPlots, matrix.axisOptions);
   const stacked = preparePgfplotsStackedPlots(matrix.axisOptions, finitePlots, options);
-  let addplots = applyPgfplotsCycleStyles(withBarGroups(stacked.addplots, areaAxisOptions), stacked.axisOptions, options);
+  let addplots = withBarGroups(stacked.addplots, areaAxisOptions);
   const legendEntries = dependencies.parseLegendEntries(body);
   const has3dSurface = addplots.some((plot) => dependencies.isSurfacePlot(plot, dateAxisOptions));
   const has3dPlot = addplots.some((plot) => plot.is3d);
@@ -97,12 +100,6 @@ export function renderPgfplotsAxisAsTikz(axisOptions, body, options = {}, diagno
     };
   }
   if (!has3dPlot) addplots = sampleFunctionBars(addplots, resolvedAxisOptions, options);
-  const first = addplots[0];
-  if (!has3dPlot && (first?.type === "function" || first?.type === "parametric") &&
-    ["xtick", "ytick", "x tick", "y tick"].some(key => resolvedAxisOptions[key] === "data")) {
-    const sample = first.type === "function" ? sampleFunctionDataPoints : sampleParametricDataPoints;
-    addplots = [{ ...first, dataTickPoints: sample(first, resolvedAxisOptions, options) }, ...addplots.slice(1)];
-  }
   addplots = applyPgfplotsConstantScatterColors(addplots, resolvedAxisOptions);
   if (Object.keys(options.plotMarkDeclarations || {}).length) {
     addplots = addplots.map((plot) => ({
@@ -112,6 +109,14 @@ export function renderPgfplotsAxisAsTikz(axisOptions, body, options = {}, diagno
         "tikzkit plot mark declarations": options.plotMarkDeclarations
       }
     }));
+  }
+  const first = addplots[0];
+  if (!has3dPlot && (first?.type === "function" || first?.type === "parametric") &&
+    ["xtick", "ytick", "x tick", "y tick"].some(key => resolvedAxisOptions[key] === "data")) {
+    const sample = first.type === "function" ? sampleFunctionDataPoints : sampleParametricDataPoints;
+    // Use the final plot instance: tick=data, limits and paint share its
+    // surveyed observations (including any gaps) rather than resampling.
+    first.dataTickPoints = filteredSampledPlotPoints(first, resolvedAxisOptions, options) ?? sample(first, resolvedAxisOptions, options);
   }
   const overlayBody = lowerPgfplotsPlotReferences(body, addplots);
   if (resolvedAxisOptions["pgfplots ternary axis"]) {
@@ -469,6 +474,8 @@ export function applyPgfplotsCycleStyles(addplots = [], axisOptions = {}, option
   const exceptLegend = expandPgfplotsNamedOptions(resolvePgfplotsScopedStyle([axisOptions],
     "every axis plot except legend", "axis plot except legend style", inherited["every axis plot except legend"]), styles);
   const postStyle = expandPgfplotsNamedOptions(styles["every axis plot post"], styles);
+  const surveyDefaults = Object.fromEntries(Object.entries(exceptLegend)
+    .filter(([key]) => pgfplotsCoordinateFilterKey(key) || /^(?:\/pgfplots\/)?unbounded coords$/.test(key)));
   const usesBarCycle = barPlotStyle(axisOptions) || pgfplotsUsesAreaCycle(axisOptions);
   return addplots.map((plot, index) => {
     const plotOptions = plot.options || {};
@@ -480,7 +487,7 @@ export function applyPgfplotsCycleStyles(addplots = [], axisOptions = {}, option
     const legend = [everyAxisPlotStyle, ...tail];
     // Keep the stages for marker selection: flattening drops repeated style
     // appends, and the legend's remembered plot spec omits its plot-only stage.
-    return { ...plot, options: tail.reduce(mergePgfplotsOptionMaps, everyAxisPlotStyle),
+    return { ...plot, options: [surveyDefaults, ...tail].reduce(mergePgfplotsOptionMaps, everyAxisPlotStyle),
       markScopes: { series: [everyAxisPlotStyle, exceptLegend, ...tail], legend } };
   });
 }

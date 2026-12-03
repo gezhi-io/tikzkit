@@ -53,7 +53,7 @@ import {
 import { estimateLegendEntryWidth, parseLegendEntries, splitLegendEntries, stripTexForLength } from "../pgfplots/legend.js";
 import { datavisualizationIsMercedesMark } from "../pgfplots/marks.js";
 import { formatPgfScientificNumber, pgfNumberFormatOptions, pgfScientificParts } from "../pgf/numberFormat.js";
-import { expandPgfplotsNamedOptions } from "../pgfplots/namedOptions.js";
+import { expandPgfplotsNamedOptions, inheritPgfplotsOptions } from "../pgfplots/namedOptions.js";
 import { selectPlotColor } from "../pgfplots/plotStyle.js";
 import {
   axisSamples,
@@ -10986,7 +10986,7 @@ function preparePgfplotsAxisOptions(axisOptions, options = {}) {
     ...styleDefinitionsFromOptions(axisOptions, baseStyles)
   };
   const globalDefaults = pgfplotsGlobalAxisDefaults(options.pgfplotsStyleOptions);
-  const inherited = { ...globalDefaults, ...axisOptions };
+  const inherited = inheritPgfplotsOptions(globalDefaults, axisOptions);
   const raw = styles["every axis"] ? { "every axis": true, ...inherited } : inherited;
   const expanded = expandPgfplotsNamedOptions(raw, styles);
   return normalizePgfplotsAxisLineOptions(

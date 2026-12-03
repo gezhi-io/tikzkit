@@ -1,6 +1,7 @@
 import { evaluateMath } from "../engine/math.js";
 import { splitTopLevel, stripOuterBraces, stripTexComments } from "../engine/options.js";
 import { isLogAxis } from "./ranges.js";
+import { compileDomainFilters, filterCoordinateRows } from "./domainFilters.js";
 
 export function parseCoordinateList(input, plotOptions = {}, diagnostics = []) {
   const rows = parseCoordinateRows(input, plotOptions, diagnostics);
@@ -107,7 +108,7 @@ function readPointArgument(text, start) {
 }
 
 function coordinatePoint([rawX, rawY, rawZ]) {
-  const point = { x: axisNumber(rawX, NaN), y: axisNumber(rawY, NaN), raw: `(${rawX},${rawY})` };
+  const point = { x: surveyCoordinateNumber(rawX), y: surveyCoordinateNumber(rawY), raw: `(${rawX},${rawY})` };
   Object.defineProperties(point, {
     rawX: { value: rawX, configurable: true }, rawY: { value: rawY, configurable: true }
   });
@@ -194,7 +195,14 @@ export function filterUnboundedCoordinates(plots, axisOptions) {
   const valid = ({ x, y }) => Number.isFinite(x) && Number.isFinite(y)
     && (!logX || x > 0) && (!logY || y > 0);
   return plots.map((plot) => {
-    if (plot.type !== "coordinates" || plot.is3d || plot.points.every(valid)) return plot;
+    if (plot.type !== "coordinates" || plot.is3d) return plot;
+    const plan = compileDomainFilters(plot.options, axisOptions);
+    if (plan.active) {
+      const input = plot.coordinateRows || plot.points.rows || [plot.points];
+      const rows = filterCoordinateRows(input, plan);
+      return rows === input ? plot : { ...plot, points: rows.flat(), coordinateRows: rows };
+    }
+    if (plot.points.every(valid)) return plot;
     const jump = (plot.options["unbounded coords"] ?? axisOptions["unbounded coords"]) === "jump";
     let interrupted = false;
     let hasPoint = false;
@@ -245,6 +253,13 @@ export function axisNumber(raw, fallback = 0) {
   if (raw === undefined || raw === null || raw === "") return fallback;
   const value = evaluateMath(String(raw), {});
   return Number.isFinite(value) ? value : fallback;
+}
+
+// Unlike a length or a tick bound, an input sample may carry a signed
+// infinity through subsequent coordinate filters before boundedness is tested.
+export function surveyCoordinateNumber(raw) {
+  if (/^[+-]?inf(?:inity)?$/i.test(raw)) return raw[0] === "-" ? -Infinity : Infinity;
+  return axisNumber(raw, NaN);
 }
 
 export function axisNumberList(raw) {
