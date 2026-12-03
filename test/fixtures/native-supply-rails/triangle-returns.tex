@@ -1,0 +1,16 @@
+\documentclass[border=2pt]{standalone}
+\usepackage{circuitikz}
+\usetikzlibrary{arrows.meta}
+\begin{document}
+\begin{circuitikz}
+  \path[use as bounding box] (-.1,-1.2) rectangle (5.1,2);
+  \ctikzset{monopoles/vee/arrow={Triangle[width=6pt,length=8pt]}}
+  \draw (1.25,1.6) -- (1.25,.65)
+    node[vee,red,text=magenta] (N) {$-10\,\mathrm{V}$};
+  \begin{scope}
+    \ctikzset{power supplies/scale=1.5}
+    \draw (3.75,1.6) -- (3.75,.65)
+      node[vee,blue,text=teal] (S) {$-10\,\mathrm{V}$};
+  \end{scope}
+\end{circuitikz}
+\end{document}

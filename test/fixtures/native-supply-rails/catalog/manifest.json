@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "cases": [
+    {"id":"bipolar-divider","title":"Bipolar resistor divider with named rails","source":"../bipolar-divider.tex","provenance":"TeX Live 2025 CircuitikZ manual, circuitikzmanual.tex:806-820. Retains the drain/source 10k/5k resistor values, named VCC/VEE monopoles and signed 10 V supplies. Joins the two transistor-side endpoints as a divider tap; shortens the leads and colors the real shapes and math labels for measurement."},
+    {"id":"rotated-aliases","title":"Rotated supply aliases and explicit shapes","source":"../rotated-aliases.tex","provenance":"Native pgfcircmonopoles.tex:270-398 and pgfcircpath.tex:229-231. vcc and vee are declared shapes; vdd and vss are TikZ alias styles, not additional shape declarations. The upper row uses those styles, the lower row requests the two shapes explicitly. Equal 90-degree rotations, class scale 1.5 and wires between the named centers."},
+    {"id":"triangle-returns","title":"Fixed Triangle tips on two return leads","source":"../triangle-returns.tex","provenance":"CircuitikZ manual, circuitikzmanual.tex:2194-2244, configurable power arrows. Retains the vee Triangle[width=6pt,length=8pt] and a -10 V math label. Isolates two actual return leads at equal contact heights, with class scales 1 and 1.5 and no global transform."}
+  ]
+}

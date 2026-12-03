@@ -1006,10 +1006,14 @@ test("uses PGF Stealth miter geometry and outlines for independent scale keys", 
   const scaled = stealthMetaArrowGeometryFromLineWidth(lineWidth, { scale: 1.5 });
   const longNarrow = stealthMetaArrowGeometryFromLineWidth(lineWidth, { lengthScale: 1.8, widthScale: 0.65 });
 
-  assert.ok(scaled.length > normal.length * 1.4, `expected scaled Stealth length, got ${scaled.length} from ${normal.length}`);
-  assert.ok(scaled.halfWidth > normal.halfWidth * 1.4, `expected scaled Stealth width, got ${scaled.halfWidth} from ${normal.halfWidth}`);
-  assert.ok(longNarrow.length > normal.length * 1.4, `expected independent Stealth length scale, got ${longNarrow.length}`);
-  assert.ok(longNarrow.halfWidth < normal.halfWidth * 0.75, `expected independent Stealth width scale, got ${longNarrow.halfWidth}`);
+  // The 1.2pt outline eats into a long, narrow apex. These are PGF's
+  // inner length/half-width registers, replayed in circuitikz-supply-arrow.test.js.
+  for (const [tip, lengthPt, halfWidthPt] of [
+    [normal, 4.75354, 1.80228], [scaled, 8.95370, 3.37737], [longNarrow, 6.22186, .84758]
+  ]) {
+    assert.ok(Math.abs(tip.length / lineWidthFromPt(1) - lengthPt) < .001);
+    assert.ok(Math.abs(tip.halfWidth / lineWidthFromPt(1) - halfWidthPt) < .001);
+  }
 
   const svg = tikzToSvg(String.raw`\draw[very thick,-{Stealth[scale=1.5]}] (0,0) -- (4,0);`).svg;
   const tip = svg.match(/<path class="tikz-arrow-tip tikz-arrow-stealth"[^>]+/u)?.[0] || "";

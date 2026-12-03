@@ -1,10 +1,6 @@
 import { normalizeColor } from "../../engine/colors.js";
-import { substituteVariables } from "../../engine/math.js";
-import { normalizeOptions } from "../../engine/options.js";
 import { closePathCommand, createPathBuilder, lineToCommand, moveToCommand } from "../../engine/pathBuilder.js";
-import { pgfFixedMultiply } from "../../engine/pgf-fixed-math.js";
-import { literalRegisterLengthCm } from "../../engine/units.js";
-import { fixedBipoleClass, withCircuitikzKeys } from "./settings.js";
+import { circuitikzMonopoleKind, isSupplyKind, monopolePen, monopoleSettings, monopoleStep, scaleCm } from "./monopoles.js";
 
 // pgfcircmonopoles.tex: the saved southeast anchor, in units of step.
 // These are not ink bounds: cground's teeth extend below its south anchor.
@@ -13,8 +9,6 @@ const extents = {
   sground: [.6, 1.8], nground: [.9, 1.6], pground: [.9, 1.8], cground: [1, 2],
   eground: [1.1, 1.7], eground2: [1.1, 1.7]
 };
-const pt = 2.54 / 72.27;
-const scaleCm = (cm, factor) => pgfFixedMultiply(cm / pt, factor) * pt || 0;
 
 function groundCircle(y, r, closed) {
   // pgfpathcircle and 90-degree pgfpatharc use this *dimension*, rounded
@@ -29,29 +23,13 @@ function groundCircle(y, r, closed) {
 }
 
 export function circuitikzGroundKind(options = {}) {
-  let kind = null;
-  for (const [raw, value] of Object.entries(options)) {
-    const key = raw.replace(/^\/tikz\//, "");
-    if (key === "shape") {
-      const shape = String(value).trim();
-      kind = Object.hasOwn(extents, shape) ? shape : null;
-    } else if (Object.hasOwn(extents, key)) kind = key;
-    else if (["rectangle", "circle", "coordinate", "ellipse"].includes(key)) kind = null;
-  }
-  return kind;
-}
-
-function groundSettings(options, env) {
-  const keys = withCircuitikzKeys(env.circuitikz ?? {}, options);
-  return { keys, ...fixedBipoleClass("grounds", keys, env.variables) };
+  const kind = circuitikzMonopoleKind(options);
+  return isSupplyKind(kind) ? null : kind;
 }
 
 export function circuitikzGroundGeometry(kind, options = {}, env = {}) {
   if (!Object.hasOwn(extents, kind)) return null;
-  const { keys, number, rlen } = groundSettings(options, env);
-  const literal = literalRegisterLengthCm(substituteVariables(String(keys["bipoles/length"] ?? "1.4cm"), env.variables));
-  const scaledRlen = Number.isFinite(literal) && literal >= 0 ? scaleCm(literal, number("grounds/scale", 1)) : rlen;
-  const step = scaleCm(scaledRlen, number("monopoles/ground/width", .25));
+  const step = monopoleStep("grounds", monopoleSettings("grounds", options, env), "monopoles/ground/width", .25, env.variables);
   const [w, d] = extents[kind];
   const halfWidth = scaleCm(step, w), depth = scaleCm(step, d);
   return { kind, step, halfWidth, width: 2 * halfWidth, depth, height: depth };
@@ -81,27 +59,8 @@ const ink = v => typeof v === "string" && v && v !== "none" ? normalizeColor(v) 
 
 export function circuitikzGroundParts(kind, geometry, options = {}, env = {}, style = {}) {
   if (!geometry || !Object.hasOwn(extents, kind)) return [];
-  const { keys, number, fill: classFill } = groundSettings(options, env);
-  // Ground shapes issue pgfusepath directly: draw=none does not erase the
-  // actual pen, and unlike bipoles they never call pgf@circ@setcolor.
-  let normalized;
-  function resolvePen() {
-    if (normalized) return normalized;
-    const inherited = env.circuitikz?.tikzDrawInk ?? env.texCurrentColor ?? "black";
-    const raw = Object.hasOwn(options, "tikzkit stroke ink") ? options : { "tikzkit stroke ink": inherited, ...options };
-    normalized = normalizeOptions("draw", raw, { ...env, styles: env.styles ?? {} });
-    return normalized;
-  }
-  let pen = style;
-  let stroke = style.stroke;
-  if (!stroke || stroke === "none" || style.lineWidth == null || (!style.lineCap && options["line cap"])) {
-    if (!stroke || stroke === "none") stroke = resolvePen().strokeInk;
-    pen = { ...resolvePen().style, ...style };
-  }
-  const base = { stroke, lineCap: pen.lineCap ?? "butt", lineJoin: pen.lineJoin ?? "miter" };
-  for (const key of ["miterLimit", "dashArray", "dashPhase", "dashLineCap", "opacity", "strokeOpacity", "fillOpacity"]) {
-    if (pen[key] != null) base[key] = pen[key];
-  }
+  const { keys, number, fill: classFill } = monopoleSettings("grounds", options, env);
+  const { base, lineWidth, resolvePen } = monopolePen(options, env, style);
   // draworfill reselects the TikZ ink (including "."), then falls back to the
   // class register. Neither a bare fill action nor backend ink alone fills it.
   const currentInk = () => resolvePen().semantic["tikzkit current color"] ?? env.texCurrentColor ?? ink(style.fillInk) ?? "black";
@@ -119,7 +78,7 @@ export function circuitikzGroundParts(kind, geometry, options = {}, env = {}, st
   const parts = [];
   const add = (role, commands, factor, fillInk = "none", cap = base.lineCap) => parts.push({
     type: "path", subtype: "circuitikz-" + kind + (role ? "-" + role : ""), groundKind: kind, commands,
-    style: { ...base, lineWidth: pen.lineWidth * factor, lineCap: cap, fill: fillInk }
+    style: { ...base, lineWidth: lineWidth * factor, lineCap: cap, fill: fillInk }
   });
   const lead = (y, factor = 1) => add("lead", [m(0, 0), l(0, y)], factor);
   const bars = y => add("", [m(-.6, y), l(.6, y), m(-.4, y - .2), l(.4, y - .2),

@@ -11,6 +11,7 @@ const keys = new Set(["bipoles/length", "bipoles/thickness", "bipoles/border mar
   "bipoles/fix tunable direction", "tunable start arrow", "tunable end arrow", "bipoles/thermistor/main",
   "label distance", "label/align",
   "grounds/scale", "grounds/thickness", "grounds/fill", "monopoles/ground/width",
+  "power supplies/scale", "power supplies/thickness", "monopoles/vcc/width", "monopoles/vcc/arrow", "monopoles/vee/arrow",
   "monopoles/ground/connectionthickness", "monopoles/ground/thickness", "monopoles/rground/thickness", "monopoles/tground/thickness",
   "nodes width", "open poles fill", "poles/open fill opacity", "poles/full fill opacity", "color",
   "sources/scale", "current arrow scale", "voltage/shift", "voltage/bump a",

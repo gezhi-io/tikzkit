@@ -1,0 +1,14 @@
+\documentclass[border=2pt]{standalone}
+\usepackage{circuitikz}
+\begin{document}
+\begin{circuitikz}
+  \path[use as bounding box] (0,-.15) rectangle (4.6,2.3);
+  \ctikzset{power supplies/scale=1.5}
+  \node[vdd,red,rotate=90] (DD) at (1,1.55) {};
+  \node[vss,blue,rotate=90] (SS) at (3.5,1.55) {};
+  \node[shape=vcc,orange,rotate=90] (CC) at (1,.55) {};
+  \node[shape=vee,violet,rotate=90] (EE) at (3.5,.55) {};
+  \draw[teal] (DD.center) -- (SS.center);
+  \draw[teal] (CC.center) -- (EE.center);
+\end{circuitikz}
+\end{document}

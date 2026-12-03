@@ -47,7 +47,7 @@ import { formatTextLine, hasInlineMath, renderSvgTextLineContent } from "./textL
 import { fitFontSizeToBox } from "./textFit.js";
 import { applyTextContour } from "./textContour.js";
 import { isTikzquadsNodeShape, renderTikzquadsNodeBox } from "./tikzquadsNodes.js";
-import { wrapNodeRotation } from "./transforms.js";
+import { wrapTextTransform } from "./transforms.js";
 import { isForbiddenSignShape, isMagnifyingGlassShape } from "../../tikz/libraries/shapes.symbols.js";
 import {
   TIKZ_MARGIN,
@@ -237,8 +237,7 @@ function renderItemContent(item, unit, options = {}, index = 0, pageOrigin = { x
         renderPlainTextNode(item, normalized, unit, { fitFontSizeToBox, formatTextLine, renderSvgTextLineContent });
     }
     rendered = applyTextContour(rendered, normalized.raw || item.text);
-    // Claude: 把节点的 rotate 作用到最终文本上（见 interpreter 的 nodeRotation）。
-    return wrapNodeRotation(rendered, item, unit);
+    return wrapTextTransform(rendered, item, unit);
   }
   if (item.type === "path" && hasPathCommands(item)) {
     const rendered = hasRenderableFormOnlyPattern(item)

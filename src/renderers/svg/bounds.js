@@ -411,6 +411,13 @@ function includeCurvedArrowTipBounds(placed, style, terminal, side, include, uni
 function includeResolvedArrowTipBounds(tip, style, origin, ux, uy, include, unit, includeNormalBounds = true) {
   const bounds = tip.geometry?.bounds;
   if (!bounds) return;
+  if (tip.geometry.hullPoints) {
+    for (const p of tip.geometry.hullPoints) {
+      const y = includeNormalBounds ? p.y : 0;
+      include(origin.x + (ux * p.x + uy * y) / unit, origin.y + (uy * p.x - ux * y) / unit);
+    }
+    return;
+  }
   // Legacy PGF arrow declarations include half the current line width in
   // `\pgfarrowsrightextend`. The emitted tip geometry carries that extension
   // already, so only its remaining stroke half-width belongs outside it.

@@ -1,0 +1,33 @@
+\documentclass{article}
+\usepackage{circuitikz}
+\usetikzlibrary{arrows.meta}
+\pdfcompresslevel=0
+\pdfobjcompresslevel=0
+\pagestyle{empty}
+\makeatletter
+\newwrite\supplytrace
+\immediate\openout\supplytrace=rail.trace
+\def\Report#1{\immediate\write\supplytrace{#1}}
+\newif\ifrailrecord
+\let\originalrailmove\pgfpathmoveto
+\def\pgfpathmoveto#1{\originalrailmove{#1}%
+  \ifrailrecord\expandafter\recordrailmove\pgfsyssoftpath@lastmoveto\fi}
+\def\recordrailmove#1#2{\Report{MOVE #1 #2}}
+\def\RailBegin#1{\Report{CASE #1}\railrecordtrue\pgfsysprotocol@literal{/#1 BMC}}
+\def\RailStop{\railrecordfalse\pgfsysprotocol@literal{EMC}}
+\def\RailEnd{\RailStop
+  \Report{BOX \the\pgf@picminx\space\the\pgf@picminy\space\the\pgf@picmaxx\space\the\pgf@picmaxy}%
+  \Report{SHAPE \csname pgf@sh@ns@R\endcsname}%
+  \begingroup\pgftransformreset
+  \foreach \a in {center,left,right,north,east,south,west,north east,south east,south west,north west,text}{%
+    \pgf@process{\pgfpointanchor{R}{\a}}%
+    \Report{A \a|\the\pgf@x\space\the\pgf@y}}%
+  \endgroup}
+\newbox\railfontbox
+\def\RailFont#1{\setbox\railfontbox=\hbox{\normalfont\normalsize #1}%
+  \Report{FONT \the\wd\railfontbox\space\the\ht\railfontbox\space\the\dp\railfontbox}}
+\makeatother
+\begin{document}
+\RailFont{Ag}
+\input{pictures.tex}
+\end{document}

@@ -6,8 +6,10 @@ import { layoutNativeText, layoutNativeTextRun, nativeTypewriterFont } from "../
 import { expandTheNumexpr } from "../tex/etexArithmetic.js";
 import { TUBE_DEFAULTS, tubeGeometry } from "../extensions/circuitikz/tubes.js";
 import { fixedCapacitorItems, fixedCapacitorSettings } from "../extensions/circuitikz/capacitors.js";
-import { circuitikzGroundGeometry, circuitikzGroundKind, circuitikzGroundLocalAnchor,
+import { circuitikzGroundGeometry, circuitikzGroundLocalAnchor,
   circuitikzGroundParts } from "../extensions/circuitikz/grounds.js";
+import { circuitikzMonopoleKind, isSupplyKind } from "../extensions/circuitikz/monopoles.js";
+import { circuitikzSupplyGeometry, circuitikzSupplyLocalAnchor, circuitikzSupplyParts } from "../extensions/circuitikz/powerSupplies.js";
 import { fixedResistorItem, fixedResistorSettings } from "../extensions/circuitikz/resistors.js";
 import { resistorModifierSpec, resistorWithModifier } from "../extensions/circuitikz/resistorModifiers.js";
 import { roundTerminalSettings } from "../extensions/circuitikz/roundTerminals.js";
@@ -1132,7 +1134,7 @@ function interpretStatementBody(statement, env, ir, diagnostics, options) {
     const point = resolveCoordinatePlacement(statement, coordinateOptions, env, diagnostics);
     const name = statement.name ? resolveDynamicName(statement.name, env) : null;
     if (name) {
-      forgetCircuitikzGround(name, env);
+      forgetCircuitikzMonopole(name, env);
       env.coordinates[name] = point;
     }
     addCoordinateLabels(statement.options || {}, point, env, ir);
@@ -3647,35 +3649,40 @@ function circuitikzOpAmpSize(env = {}) {
   return { width: 1.7, height: 1.4 };
 }
 
-const GROUND_NODE_FRAME = Symbol("ground node frame");
-const GROUND_INLINE_PEN = Symbol("ground inline pen");
+const MONOPOLE_NODE_FRAME = Symbol("monopole node frame");
+const MONOPOLE_INLINE_PEN = Symbol("monopole inline pen");
+const isMonopoleShape = shape => shape === "ground" || shape === "circuitikzSupply";
 
-function circuitikzGroundFrame(groundKind, options, env, localOptions = options, slope = null) {
+function circuitikzMonopoleFrame(kind, options, env, localOptions = options, slope = null, text = "") {
   const parent = tikzBoolean(options["transform shape"]) ? env.transform : identityTransform();
   const local = composeTransform(parent, localOptions, env);
   const tilt = slope == null ? 0 : slope - nodeRotation(options, env);
   const tilted = tilt ? multiplyTransforms(coordinateLocalTransform({ rotate: tilt }, env), local) : local;
   const { a, b, c, d } = multiplyTransforms(env.canvasTransform || identityTransform(), tilted);
-  return { groundKind, groundGeometry: circuitikzGroundGeometry(groundKind, options, env),
-    groundTransform: affineTransform(a, b, c, d) };
+  const matrix = affineTransform(a, b, c, d);
+  if (isSupplyKind(kind)) {
+    const box = measureMonopoleText(text, options, env);
+    return { supplyKind: kind, supplyTransform: matrix, supplyGeometry: circuitikzSupplyGeometry(kind, options, env, box) };
+  }
+  return { groundKind: kind, groundGeometry: circuitikzGroundGeometry(kind, options, env), groundTransform: matrix };
 }
 
-function saveCircuitikzGroundFrame(options, rawOptions, env, slope) {
-  const kind = circuitikzGroundKind(options);
+function saveCircuitikzMonopoleFrame(options, rawOptions, env, text, slope) {
+  const kind = circuitikzMonopoleKind(options);
   if (!kind) return;
   // A picture's xscale/yscale are already in env.transform. Only nodes=,
   // every node and the node's own transforms belong in its local matrix.
   const nodeLayer = inheritedNodeOptions({ ...env, pictureOptions: { nodes: env.pictureOptions?.nodes } });
   const keys = normalizeOptions("node", mergeOptionOrder(nodeLayer, rawOptions), env).options;
-  options[GROUND_NODE_FRAME] = circuitikzGroundFrame(kind, options, env, keys, slope);
+  options[MONOPOLE_NODE_FRAME] = circuitikzMonopoleFrame(kind, options, env, keys, slope, text);
 }
 
-function circuitikzGroundSize(kind, options, env) {
-  const { groundGeometry, groundTransform: m } = options[GROUND_NODE_FRAME] || circuitikzGroundFrame(kind, options, env);
+function circuitikzMonopoleSize(kind, options, env) {
+  const frame = options[MONOPOLE_NODE_FRAME] || circuitikzMonopoleFrame(kind, options, env);
+  const g = frame.groundGeometry ?? frame.supplyGeometry, m = frame.groundTransform ?? frame.supplyTransform;
   // The shared node layout scales these local-axis lengths by canvasScale.
   const canvas = canvasLengthScale(env);
-  return { width: groundGeometry.width * Math.hypot(m.a, m.b) / canvas,
-    height: groundGeometry.depth * Math.hypot(m.c, m.d) / canvas };
+  return { width: g.width * Math.hypot(m.a, m.b) / canvas, height: g.height * Math.hypot(m.c, m.d) / canvas };
 }
 
 function circuitikzTransistorSize(env = {}) {
@@ -5864,12 +5871,12 @@ function circuitikzMosfetNodeArrows(options = {}, env = {}) {
   return String(env.circuitikz?.["tripoles/mos style"] || "").trim() === "arrows";
 }
 
-const groundAnchorNames = ["center", "north", "north east", "east", "south east", "south", "south west",
+const monopoleAnchorNames = ["center", "north", "north east", "east", "south east", "south", "south west",
   "west", "north west", "left", "right", "text"];
 
-function forgetCircuitikzGround(name, env) {
-  if (env.nodes?.[name]?.shape !== "ground") return;
-  for (const anchor of groundAnchorNames) delete env.coordinates[`${name}.${anchor}`];
+function forgetCircuitikzMonopole(name, env) {
+  if (!isMonopoleShape(env.nodes?.[name]?.shape)) return;
+  for (const anchor of monopoleAnchorNames) delete env.coordinates[`${name}.${anchor}`];
   delete env.nodes[name];
 }
 
@@ -5877,7 +5884,7 @@ function materializeCircuitikzNodeAnchors(name, env) {
   const node = env.nodes?.[name];
   if (!node) return;
   const anchorsByShape = {
-    ground: groundAnchorNames,
+    ground: monopoleAnchorNames, circuitikzSupply: monopoleAnchorNames,
     circuitikzMosfet: ["G", "gate", "D", "drain", "S", "source"],
     circuitikzQuadpole: [
       "A1",
@@ -6025,31 +6032,38 @@ function circuitikzTerminalItem(terminal, pathStyle = {}, env = {}, keys = env.c
   };
 }
 
-function groundPagePoint(origin, frame, local) {
-  const offset = applyTransformVector(local, frame.groundTransform);
+function monopolePagePoint(origin, frame, local) {
+  const offset = applyTransformVector(local, frame.groundTransform ?? frame.supplyTransform);
   return roundPoint({ x: origin.x + offset.x, y: origin.y + offset.y });
 }
 
-function groundTextPoint(origin, frame, text, options, env) {
-  // The native text anchor is the connection itself, at the left baseline
-  // of the TeX box. The scene text primitive takes a box centre instead.
-  const normalized = normalizeTikzText(text, env);
-  const font = resolvedTextFontSpec(text, options, env);
-  const box = layoutMultilineTeXText(normalized, font) || layoutNativeTextRun(normalized, font);
-  return box ? groundPagePoint(origin, frame, {
-    x: box.width / (2 * TEX_PT_PER_CM), y: (box.height - box.depth) / (2 * TEX_PT_PER_CM)
-  }) : origin;
+function circuitikzLabelBox(normalized, font) {
+  const math = normalized.lines?.length === 1 && parseMathText(normalized.lines[0]);
+  return math ? layoutNativeMath(math.tex, { fontSizePt: font.sizePt * (math.scale || 1),
+    displayMode: math.displayMode, preferNativeMath: true, mathVersion: font.mathVersion,
+    mathExtension: font.mathExtension, baselineSkipPt: font.baselineSkipPt })
+    : layoutMultilineTeXText(normalized, font) || layoutNativeTextRun(normalized, font);
+}
+
+function measureMonopoleText(text, options, env) {
+  const box = circuitikzLabelBox(normalizeTikzText(text, env), resolvedTextFontSpec(text, options, env));
+  return { width: (box?.width ?? 0) / TEX_PT_PER_CM, height: (box?.height ?? 0) / TEX_PT_PER_CM,
+    depth: (box?.depth ?? 0) / TEX_PT_PER_CM };
+}
+
+function monopoleTextPoint(origin, frame, text, options, env) {
+  if (frame.supplyGeometry) return monopolePagePoint(origin, frame, frame.supplyGeometry.textCenter);
+  // A ground's text anchor is the terminal at the left baseline, whereas
+  // the scene text primitive is positioned by the centre of the box.
+  const box = measureMonopoleText(text, options, env);
+  return monopolePagePoint(origin, frame, { x: box.width / 2, y: (box.height - box.depth) / 2 });
 }
 
 function measuredPassiveLabel(label, side, halfNormal, geometry, keys, env, pathStyle) {
   const normalized = normalizeTikzText(label, env);
   if (normalized.lines?.length !== 1) return null;
   const font = resolvedTextFontSpec(label, {}, env);
-  const math = parseMathText(normalized.lines[0]);
-  const natural = math ? layoutNativeMath(math.tex, {
-    fontSizePt: font.sizePt * (math.scale || 1), displayMode: math.displayMode, preferNativeMath: true,
-    mathVersion: font.mathVersion, mathExtension: font.mathExtension, baselineSkipPt: font.baselineSkipPt
-  }) : layoutNativeTextRun(normalized, font);
+  const natural = circuitikzLabelBox(normalized, font);
   if (!natural) return null;
   // PGF measures spacing and the mid anchor before entering the label. A
   // font declaration inside the text changes its box, not the placement units.
@@ -6823,21 +6837,21 @@ function addInlinePathNode(segment, text, point, nodes, env, pathStyle = {}, pat
     const at = roundPoint({ x: base.x + shift.x, y: base.y + shift.y });
     const name = resolvePicScopedName(resolveDynamicName(segment.name || expandedOptions.name, env), env);
     if (name) {
-      forgetCircuitikzGround(name, env);
+      forgetCircuitikzMonopole(name, env);
       delete env.nodes[name];
       env.coordinates[name] = at;
     }
     if (expandedOptions.label || expandedOptions.pin) nodes.push({ coordinateOnly: true, at, options: expandedOptions });
     return { name, mode: "center", node: { point: at, shape: "coordinate" } };
   }
-  if (circuitikzGroundKind(expandedOptions)) {
+  if (circuitikzMonopoleKind(expandedOptions)) {
     // The monopole paints with the parent path's graphics state; the TeX box
     // inherits its current color, not the separate stroke or fill register.
     const nodeKeys = { ...(env.styles?.["every node"] && { "every node": true }),
       ...parseInheritedNodesOption(env.pictureOptions?.nodes) };
     const pen = normalizeOptions("node", mergeOptionOrder(inheritedPathInkOptions(pathOptions),
       mergeOptionOrder(nodeKeys, rawOptions)), env);
-    expandedOptions[GROUND_INLINE_PEN] = { ...pen.style, stroke: pen.strokeInk };
+    expandedOptions[MONOPOLE_INLINE_PEN] = { ...pen.style, stroke: pen.strokeInk };
   }
   applyAutomataNodeParameters(expandedOptions, localOptions, env);
   expandedOptions[EXPLICIT_NODE_FONT] = resolvedNodeLayerFont(localOptions, env);
@@ -6853,7 +6867,7 @@ function addInlinePathNodeWithOptions(segment, text, point, nodes, env, pathStyl
   text = applyNodeLineBreakSemantics(resolveTextContent(rawText, env), expandedOptions);
   const nodeEnv = nodeCanvasEnv(env, expandedOptions);
   const slopedRotation = slopedInlineNodeRotation(expandedOptions, pathSegment, nodeEnv);
-  saveCircuitikzGroundFrame(expandedOptions, rawOptions, nodeEnv, slopedRotation);
+  saveCircuitikzMonopoleFrame(expandedOptions, rawOptions, nodeEnv, text, slopedRotation);
   if (inlinePathLabelNeedsTexMetrics(text, rawOptions, expandedOptions)) {
     expandedOptions["tikzkit inline math label metrics"] = true;
   }
@@ -7175,7 +7189,7 @@ function createNodeWithOptions(statement, expandedOptions, env, ir, diagnostics,
   const textMarks = extractTikzmarkNodes(applyNodeLineBreakSemantics(resolvedText, expandedOptions));
   const text = textMarks.text;
   const nodeEnv = nodeCanvasEnv(env, expandedOptions);
-  saveCircuitikzGroundFrame(expandedOptions, localOptions, nodeEnv);
+  saveCircuitikzMonopoleFrame(expandedOptions, localOptions, nodeEnv, text);
   const fitLayout = resolveFitNodeLayout(expandedOptions, env, nodeEnv);
   const rectangleSplit = rectangleSplitLayout(text, expandedOptions, nodeEnv);
   const circleSplit = circleSplitLayout(text, expandedOptions, nodeEnv);
@@ -7292,7 +7306,7 @@ function measuredNodeRecord(point, size, anchorSize, textAnchorOffsets, shape, s
 
 function registerNodeRecord(name, record, env) {
   if (!name) return;
-  forgetCircuitikzGround(name, env);
+  forgetCircuitikzMonopole(name, env);
   env.nodes[name] = { ...record };
   env.coordinates[name] = record.point;
   materializeCircuitikzNodeAnchors(name, env);
@@ -10256,8 +10270,9 @@ function addNodeItemsWithFont(node, ir, env) {
   const nativeOutline = plainRectangle || isRoundNode(shape);
   // transform shape scales the background coordinates and text.
   // Only a backend canvas transform scales its physical pen, gap and corner inset.
-  const paintEnv = nativeOutline || shape === "ground" ? env : nodeEnv;
-  const scaledStyle = scaleCanvasStyle(node.options?.[GROUND_INLINE_PEN] || rawStyle, paintEnv);
+  const monopole = isMonopoleShape(shape);
+  const paintEnv = nativeOutline || monopole ? env : nodeEnv;
+  const scaledStyle = scaleCanvasStyle(node.options?.[MONOPOLE_INLINE_PEN] || rawStyle, paintEnv);
   const patternDefinition = scaledStyle.pattern ? nodeEnv.patterns?.[scaledStyle.pattern] : null;
   const style = patternDefinition ? { ...scaledStyle, patternDefinition } : scaledStyle;
   const rotation = node.rotation ?? nodeRotation(node.options || {}, nodeEnv);
@@ -10280,7 +10295,7 @@ function addNodeItemsWithFont(node, ir, env) {
   const shadedFill = shadingStyle.fill || null;
   const textStyle = {
     ...style,
-    fill: style.textFill || (node.options?.[GROUND_INLINE_PEN] ? "black" : semantic.text) || "black",
+    fill: style.textFill || (node.options?.[MONOPOLE_INLINE_PEN] ? "black" : semantic.text) || "black",
     fontScale: roundNumber(nodeEnv.canvasScale * (node.textFontScale || nodeFontScale(node.options || {}, nodeEnv))),
     fontSizeBaseScale: roundNumber(nodeEnv.canvasScale * nodeOptionScale(node.options || {}, nodeEnv)),
     exactMathFontScale: Boolean(semantic["axis legend"]),
@@ -10293,11 +10308,18 @@ function addNodeItemsWithFont(node, ir, env) {
     fontVariant: resolveInheritedFontVariant(node.options?.font, nodeEnv.pictureOptions?.font),
     fontWeight: resolveInheritedFontWeight(node.options?.font, nodeEnv.pictureOptions?.font)
   };
+  const textFrame = shapeData.supplyTransform;
+  if (textFrame) {
+    // PGF ships the original TeX box under the shape's matrix. Keep the
+    // optical font size intact even for a reflection or non-uniform scale.
+    textStyle.fontScale = fontScaleFromTikzFont(node.options?.font ?? nodeEnv.pictureOptions?.font);
+    textStyle.fontSizeBaseScale = 1;
+  }
   let textFont = resolvedTextFontSpec(
     renderedNodeText,
     node.options || {},
     nodeEnv,
-    nodeEnv.canvasScale * nodeOptionScale(node.options || {}, nodeEnv)
+    textFrame ? 1 : nodeEnv.canvasScale * nodeOptionScale(node.options || {}, nodeEnv)
   );
   textStyle.fontFamily =
     computerModernOpticalTextFamily(renderedNodeText, textFont, textStyle.fontFamily) || textStyle.fontFamily;
@@ -10308,8 +10330,8 @@ function addNodeItemsWithFont(node, ir, env) {
   }
   const textPoint = shape === "opAmp"
     ? roundPoint({ x: point.x - size.width * 0.08, y: point.y - size.height * 0.02 })
-    : shape === "ground" && renderedNodeText.trim()
-      ? groundTextPoint(point, shapeData, renderedNodeText, node.options, nodeEnv)
+    : monopole && renderedNodeText.trim()
+      ? monopoleTextPoint(point, shapeData, renderedNodeText, node.options, nodeEnv)
     : shape === "circuitikzTransistor" || shape === "circuitikzMosfet"
       ? circuitikzTransistorTextPoint(point, size, shapeData)
       : point;
@@ -10324,10 +10346,25 @@ function addNodeItemsWithFont(node, ir, env) {
       )
     );
   }
-  if (shape === "ground") {
-    const parts = circuitikzGroundParts(shapeData.groundKind, shapeData.groundGeometry, node.options, nodeEnv, style);
+  if (monopole) {
+    const g = shapeData.supplyGeometry;
+    const parts = g ? circuitikzSupplyParts(g, node.options, nodeEnv, style, shapeData.supplyTransform, canvasLengthScale(paintEnv))
+      : circuitikzGroundParts(shapeData.groundKind, shapeData.groundGeometry, node.options, nodeEnv, style);
     for (const part of parts) ir.items.push({ ...part,
-      commands: mapPathCoordinates(part.commands, p => groundPagePoint(point, shapeData, p)) });
+      commands: mapPathCoordinates(part.commands, p => monopolePagePoint(point, shapeData, p)) });
+    if (g && !overlay) {
+      // pgfmultipartnode evaluates saved anchors before translating by the
+      // placement anchor. The two bookkeeping movetos use that earlier origin.
+      const direction = nodeDirectionEntries(node.options, nodeEnv.positioningLoaded).at(-1)?.[0];
+      const anchor = direction && !explicitAnchorOverridesDirection(node.options, direction)
+        ? positioningSelfAnchor(direction) : node.options.anchor;
+      const origin = monopolePagePoint(point, shapeData, circuitikzSupplyLocalAnchor(anchor, g) ?? { x: 0, y: 0 });
+      const survey = [-g.surveyHalfWidth, g.surveyHalfWidth].map(x => {
+        const p = monopolePagePoint(origin, shapeData, { x, y: g.surveyY });
+        return moveToCommand(p.x, p.y);
+      });
+      ir.items.push(createBoundingBoxShape(survey, { retainZeroExtent: true }));
+    }
   } else if (shape === "opAmp") {
     ir.items.push({
       type: "nodeBox",
@@ -10491,24 +10528,24 @@ function addNodeItemsWithFont(node, ir, env) {
     addMultipartTextItems(node, node.ellipseSplit, textPoint, size, rotation, textStyle, nodeEnv, ir);
   } else if (shape === "diamondSplit" && node.diamondSplit) {
     addMultipartTextItems(node, node.diamondSplit, textPoint, size, rotation, textStyle, nodeEnv, ir);
-  } else if (shape !== "ground" || renderedNodeText.trim()) {
+  } else if (!monopole || renderedNodeText.trim()) {
     const svgTextAnchor = svgTextAnchorForNode(node.options || {}, semantic, nodeEnv);
     const hasExplicitLayoutBounds = Boolean(node.options?.["tikzkit layout bbox"]);
-    const skipsImplicitLayoutBounds = Boolean(node.options?.["tikzkit skip implicit node bbox"]) || shape === "ground" || shape === "starburst" || shape === "semicircle" || shape === "circularSector" || shape === "kite" || shape === "dart";
+    const skipsImplicitLayoutBounds = Boolean(node.options?.["tikzkit skip implicit node bbox"]) || monopole || shape === "starburst" || shape === "semicircle" || shape === "circularSector" || shape === "kite" || shape === "dart";
     ir.items.push({
       type: "textNode",
       ...(node.automataLabel && renderedNodeText.trim() ? { subtype: "automata-" + node.automataLabel + "-text" } : {}),
       x: textPoint.x,
       y: textPoint.y,
       text: renderedNodeText,
-      ...(shape === "ground" ? { excludeFromBounds: true } : {}),
+      ...(monopole ? { excludeFromBounds: true } : {}),
       // Even without any ink PGF includes the background path in the picture.
       ...(!renderedNodeText.trim() && ir.items.length === firstItemIndex && !skipsImplicitLayoutBounds &&
         nativeOutline ? { retainEmptyLayout: true } : {}),
       ...(isRoundNode(shape) ? { nodeLayoutShape: shape } : {}),
       font: textFont,
       style: textStyle,
-      rotation: rotation || undefined,
+      ...(textFrame ? { textLinearTransform: textFrame } : { rotation: rotation || undefined }),
       textAlign: normalizedNodeTextAlign(normalizedNodeOptions.align, semantic),
       textWrapMode: nodeTextWrapMode(normalizedNodeOptions, semantic),
       textWrapHyphenation: isConceptNodeOptions(node.options || {}) ? false : undefined,
@@ -10543,7 +10580,7 @@ function addNodeItemsWithFont(node, ir, env) {
   if (magnifyingGlassForeground) ir.items.push(magnifyingGlassForeground);
   // TikZ maps above/below/etc. to angle anchors. Grounds have no border
   // routine, so all angles start at the terminal, not at the body outline.
-  const labelBorder = shape === "ground" ? { width: 0, height: 0 } : size;
+  const labelBorder = monopole ? { width: 0, height: 0 } : size;
   for (const label of nodeLabels(node.options || {}, point, labelBorder, nodeEnv, textStyle)) {
     ir.items.push(label);
   }
@@ -12203,7 +12240,7 @@ function pointsAlmostEqual(a, b, epsilon = 1e-9) {
 
 function nodeBorderPoint(node, center, toward, env, borderPadding = 0) {
   // Grounds do not declare an anchorborder; PGF's default returns center.
-  if (node.shape === "ground") return roundPoint(center);
+  if (isMonopoleShape(node.shape)) return roundPoint(center);
   const dx = toward.x - center.x;
   const dy = toward.y - center.y;
   const distance = Math.hypot(dx, dy);
@@ -12417,7 +12454,8 @@ function nodeShape(options = {}) {
   const tubeKind = circuitikzTubeKind(options);
   const quadpoleKind = circuitikzQuadpoleKind(options);
   if (options["op amp"] || shape === "op amp" || shape === "opamp") return "opAmp";
-  if (circuitikzGroundKind(options)) return "ground";
+  const mono = circuitikzMonopoleKind(options);
+  if (mono) return isSupplyKind(mono) ? "circuitikzSupply" : "ground";
   if (circuitikzMosfetNodeKind(options)) return "circuitikzMosfet";
   if (circuitikzTransistorKind(options)) return "circuitikzTransistor";
   if (tubeKind) return circuitikzTubeShape(tubeKind);
@@ -12972,8 +13010,8 @@ function isoscelesTriangleLayoutShapeData(layoutSize = {}) {
 }
 
 function nodeShapeData(options = {}, env = {}, text, layoutSize = null) {
-  const groundKind = circuitikzGroundKind(options);
-  if (groundKind) return options[GROUND_NODE_FRAME] || circuitikzGroundFrame(groundKind, options, env);
+  const mono = circuitikzMonopoleKind(options);
+  if (mono) return options[MONOPOLE_NODE_FRAME] || circuitikzMonopoleFrame(mono, options, env, options, null, text);
   const regularSides = regularPolygonSides(options, env);
   const shapeBorderRotate = numberOption(options["shape border rotate"] ?? options["regular polygon rotate"] ?? options["star rotate"], 0);
   const star = starShapeData(options, env, shapeBorderRotate);
@@ -14324,8 +14362,8 @@ function estimateMatrixCellLayoutSize(text, options = {}, env = { variables: {} 
 function estimateNodeLayoutSize(text, options = {}, env = { variables: {} }) {
   text = applyNodeLineBreakSemantics(text, options);
   if (options["op amp"]) return circuitikzOpAmpSize(env);
-  const groundKind = circuitikzGroundKind(options);
-  if (groundKind) return circuitikzGroundSize(groundKind, options, env);
+  const mono = circuitikzMonopoleKind(options);
+  if (mono) return circuitikzMonopoleSize(mono, options, env);
   if (circuitikzMosfetNodeKind(options)) return circuitikzMosfetNodeSize(env);
   if (circuitikzTransistorKind(options)) return circuitikzTransistorSize(env);
   if (circuitikzTubeKind(options)) return circuitikzTubeSize(env, options);
@@ -14367,7 +14405,7 @@ function estimateTkzAxisTickLabelSize(text, options = {}, env = { variables: {} 
 
 function estimateNodeAnchorSize(text, options = {}, env = { variables: {} }, visibleSize = null) {
   const size = visibleSize || estimateNodeLayoutSize(text, options, env);
-  if (circuitikzGroundKind(options)) return size;
+  if (circuitikzMonopoleKind(options)) return size;
   const outerSep = nodeOuterSep(options, env);
   if (isRoundNode(nodeShape(options))) {
     const scale = nodeOptionScale(options, env);
@@ -14708,7 +14746,7 @@ function nodeUsesBoxSizing(options = {}, env = { variables: {} }) {
       options["knot crossing"] ||
       options.ellipse ||
       options["op amp"] ||
-      circuitikzGroundKind(options) ||
+      circuitikzMonopoleKind(options) ||
       options.shape ||
       options.signal ||
       options["magnetic tape"] ||
@@ -14854,7 +14892,7 @@ function estimateNodeSize(text, options = {}, env = { variables: {} }) {
   const normalized = normalizeTikzText(text, env);
   const shapeScale = nodeOptionScale(options, env);
   const shape = nodeShape(options);
-  if (shape === "ground") return circuitikzGroundSize(circuitikzGroundKind(options), options, env);
+  if (isMonopoleShape(shape)) return circuitikzMonopoleSize(circuitikzMonopoleKind(options), options, env);
   const ordinaryRound = isRoundNode(shape) && !(shape === "circle" && options.cross);
   const dimension = value => {
     const literal = literalRegisterLengthCm(value);
@@ -18068,8 +18106,8 @@ function nodeAnchorCoordinate(node, anchorRaw, env) {
 }
 
 function transformedNodeAnchorVector(local, shapeData, rotation) {
-  return shapeData?.groundTransform ? applyTransformVector(local, shapeData.groundTransform)
-    : rotateVector(local.x, local.y, rotation);
+  const m = shapeData?.groundTransform ?? shapeData?.supplyTransform;
+  return m ? applyTransformVector(local, m) : rotateVector(local.x, local.y, rotation);
 }
 
 function customNodeLocalAnchor(shape, anchorRaw, size) {
@@ -18078,6 +18116,7 @@ function customNodeLocalAnchor(shape, anchorRaw, size) {
   const halfWidth = (Number(size.width) || 0) / 2;
   const halfHeight = (Number(size.height) || 0) / 2;
   if (shape === "ground") return circuitikzGroundLocalAnchor(anchor === "text" ? "center" : anchor, size.shapeData.groundGeometry);
+  if (shape === "circuitikzSupply") return circuitikzSupplyLocalAnchor(anchor, size.shapeData.supplyGeometry);
   if (shape === "circuitikzInductor") {
     const inductorAnchor = circuitikzInductorLocalAnchor(anchor, size);
     if (inductorAnchor) return inductorAnchor;

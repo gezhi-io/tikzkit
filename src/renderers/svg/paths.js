@@ -5,6 +5,7 @@ import {
   latexArrowGeometryFromLineWidth,
   latexSlimArrowGeometryFromLineWidth,
   lineWidthFromPt,
+  scalePointedMetaArrow,
   stealthArrowHalfWidthFromLength,
   stealthArrowLengthFromLineWidth,
   stealthMetaArrowGeometryFromLineWidth,
@@ -133,8 +134,9 @@ export function renderArrowedPath(item, unit) {
 
 export function layoutArrowedPath(item, unit) {
   const style = item.style || {};
-  const start = resolveInlineArrowTipSequence(style.markerStart, style, "start");
-  const end = resolveInlineArrowTipSequence(style.markerEnd, style, "end");
+  const scale = renderUnitScale(unit);
+  const start = resolveInlineArrowTipSequence(style.markerStart, style, "start", scale);
+  const end = resolveInlineArrowTipSequence(style.markerEnd, style, "end", scale);
   const startOffset = Number(style.shortenStart) || 0;
   const endOffset = Number(style.shortenEnd) || 0;
   const options = (tips, offset) => ({
@@ -155,7 +157,7 @@ export function layoutArrowedPath(item, unit) {
   return { commands: path.commands, placements };
 }
 
-export function resolveInlineArrowTipSequence(rawTip, style = {}, side = "end") {
+export function resolveInlineArrowTipSequence(rawTip, style = {}, side = "end", renderScale = 1) {
   const rawTokens = declaredArrowSequenceTokens(rawTip);
   const ordered = side === "start" ? [...rawTokens].reverse() : rawTokens;
   let afterLineEnd = false;
@@ -171,7 +173,7 @@ export function resolveInlineArrowTipSequence(rawTip, style = {}, side = "end") 
     const reverseSymbol = token.tip.symbolicDirection === (side === "start" ? ">" : "<");
     const rawTip = reverseSymbol ? { ...token.tip, reversed: !token.tip.reversed } : token.tip;
     resolved.push({
-      ...resolveInlineArrowTip(rawTip, style),
+      ...resolveInlineArrowTip(rawTip, style, renderScale),
       lineEndBreakBefore: afterLineEnd
     });
   }
@@ -414,9 +416,10 @@ export function svgAngle(vector) {
   return (Math.atan2(-vector.y, vector.x) * 180) / Math.PI;
 }
 
-export function resolveInlineArrowTip(tip, style = {}) {
+export function resolveInlineArrowTip(tip, style = {}, renderScale = 1) {
   const source = typeof tip === "string" ? {} : tip || {};
-  const raw = typeof tip === "string" ? createArrowTip(tip === "arrow" ? "to" : tip) : createArrowTip(tip?.kind, source);
+  const raw = scalePointedMetaArrow(typeof tip === "string" ? createArrowTip(tip === "arrow" ? "to" : tip)
+    : createArrowTip(tip?.kind, source), renderScale);
   const baseStroke = style.stroke && style.stroke !== "none" ? style.stroke : style.arrowStroke || "black";
   const explicitStroke = source.stroke && source.stroke !== "context-stroke";
   const fill = raw.fill && raw.fill !== "context-stroke" ? raw.fill : baseStroke;
@@ -492,7 +495,7 @@ export function resolveInlineArrowTip(tip, style = {}) {
   const legacyFilledShapeTip = legacyFilledTriangleTip || legacyFilledDiamondTip || legacyFilledSquareTip || legacyFilledCircleTip;
   const filledStrokedTip = metaStealthTip || legacyStealthPrime || spacedLegacyStealthPrime || legacyFilledShapeTip || raw.kind === "dimline" || raw.kind === "dimline reverse";
   const declaredPaint = declaredArrow?.paint;
-  const separation = arrowTipSeparation(raw.separation, style);
+  const separation = lineWidthDependentArrowDimension(raw.separation, style);
   return {
     kind: raw.kind,
     geometry,
@@ -551,16 +554,35 @@ export function resolveInlineArrowTip(tip, style = {}) {
   };
 }
 
-function arrowTipSeparation(separation, style = {}) {
-  if (!separation || !Number.isFinite(Number(separation.dimension))) return 0;
-  const lineWidth = Math.max(0, Number(style.lineWidth) || 0);
+function lineWidthDependentArrowDimension(spec, style = {}, defaultPen = 0) {
+  if (!spec || !Number.isFinite(Number(spec.dimension))) return 0;
+  const lineWidth = Math.max(0, Number(style.lineWidth ?? defaultPen) || 0);
   const innerLineWidth = Number.isFinite(style.doubleDistance) ? Math.max(0, Number(style.doubleDistance)) : lineWidthFromPt(0.6);
   const fullLineWidth = style.doubleColor !== undefined ? 2 * lineWidth + innerLineWidth : lineWidth;
-  const outerFactor = Number.isFinite(Number(separation.outerFactor)) ? Number(separation.outerFactor) : 0;
+  const outerFactor = Number.isFinite(Number(spec.outerFactor)) ? Number(spec.outerFactor) : 0;
   const effectiveLineWidth = style.doubleColor !== undefined
     ? fullLineWidth - outerFactor * (fullLineWidth + innerLineWidth) / 2
     : lineWidth;
-  return Number(separation.dimension) + (Number(separation.lineWidthFactor) || 0) * effectiveLineWidth;
+  return Number(spec.dimension) + (Number(spec.lineWidthFactor) || 0) * effectiveLineWidth;
+}
+
+function metaTipDimensionPt(tip, key, custom, style) {
+  const spec = tip[key + "Spec"];
+  // A constant explicit dimension may already be canvas-scaled in the IR.
+  // An inferred/pen-dependent one must wait for the actual lead stroke.
+  if (spec && (!custom || spec.lineWidthFactor)) return lineWidthDependentArrowDimension(spec, style, 1) / lineWidthFromPt(1);
+  return custom ? tip[key] / lineWidthFromPt(1) : undefined;
+}
+
+function pointedMetaHull(native, placement) {
+  // PGF surveys the logical apex and both back corners, including the pen.
+  // Our local painting origin is the inset vertex of the stroked apex.
+  const back = placement - native.assemblyLength, r = native.width / 2;
+  return {
+    bounds: { minX: back, maxX: placement, minY: -r, maxY: r },
+    hullPoints: [{ x: placement, y: 0 }, { x: back, y: -r }, { x: back, y: r }],
+    strokeBoundsIncluded: true
+  };
 }
 
 export function usesCustomArrowDimension(source = {}, raw = {}, key) {
@@ -672,8 +694,9 @@ export function inlineArrowGeometry(tip, style = {}, flags = {}) {
         harpoon: tip.harpoon,
         reversed: tip.reversed,
         swap: tip.swap,
-        ...(flags.customLength ? { lengthPt: tip.length / lineWidthFromPt(1) } : {}),
-        ...(flags.customWidth ? { widthPt: tip.width / lineWidthFromPt(1) } : {})
+        lengthPt: metaTipDimensionPt(tip, "length", flags.customLength, style),
+        widthPt: metaTipDimensionPt(tip, "width", flags.customWidth, style),
+        insetPt: metaTipDimensionPt(tip, "inset", tip.customInset, style)
       });
       const horizontal = native.reversed ? 1 : -1;
       const vertical = native.swap ? -1 : 1;
@@ -690,12 +713,12 @@ export function inlineArrowGeometry(tip, style = {}, flags = {}) {
         terminalPlacement: native.terminalPlacement,
         placement: native.placement,
         lineWidth: native.lineWidth,
-        bounds: {
+        ...(!native.harpoon && !native.reversed && !tip.roundJoin ? pointedMetaHull(native, native.placement) : { bounds: {
           minX: native.reversed ? 0 : -native.length,
           maxX: native.reversed ? native.length : 0,
           minY: -native.halfWidth,
           maxY: native.halfWidth
-        }
+        } })
       };
     }
     const baseLength = flags.customLength ? tip.length : stealthArrowLengthFromLineWidth(lineWidth);
@@ -758,8 +781,8 @@ export function inlineArrowGeometry(tip, style = {}, flags = {}) {
     const native = latexArrowGeometryFromLineWidth(lineWidth, {
       lengthScale,
       widthScale,
-      ...(flags.customLength ? { lengthPt: tip.length / lineWidthFromPt(1) } : {}),
-      ...(flags.customWidth ? { widthPt: tip.width / lineWidthFromPt(1) } : {})
+      lengthPt: metaTipDimensionPt(tip, "length", flags.customLength, style),
+      widthPt: metaTipDimensionPt(tip, "width", flags.customWidth, style)
     });
     const length = native.length;
     const halfWidth = native.halfWidth;
@@ -777,7 +800,8 @@ export function inlineArrowGeometry(tip, style = {}, flags = {}) {
       assemblyLength: native.assemblyLength,
       placement: native.tipPlacement,
       terminalPlacement: native.terminalPlacement,
-      lineWidth: native.lineWidth
+      lineWidth: native.lineWidth,
+      ...(!tip.harpoon && !tip.reversed && !tip.roundJoin && pointedMetaHull(native, native.tipPlacement))
     };
   }
   if (tip.kind === "two-heads") {

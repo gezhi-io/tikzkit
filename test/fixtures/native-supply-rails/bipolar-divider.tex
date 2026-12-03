@@ -1,0 +1,13 @@
+\documentclass[border=2pt]{standalone}
+\usepackage{circuitikz}
+\begin{document}
+\begin{circuitikz}[american]
+  \path[use as bounding box] (0,-2.8) rectangle (5,2.8);
+  \draw (2.2,0) to[R,l_=$10\,\mathrm{k}\Omega$] (2.2,1.5)
+    node[vcc,red,text=magenta] (VCC) {$V_{CC}=+10\,\mathrm{V}$};
+  \draw (2.2,0) to[R,l_=$5\,\mathrm{k}\Omega$] (2.2,-1.5)
+    node[vee,blue,text=teal] (VEE) {$V_{EE}=-10\,\mathrm{V}$};
+  \draw (2.2,0) -- (4.2,0);
+  \fill (2.2,0) circle[radius=.45mm];
+\end{circuitikz}
+\end{document}

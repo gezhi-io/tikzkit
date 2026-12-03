@@ -193,6 +193,19 @@ export const TIKZ_ARROW_TIPS = {
 
 export function createArrowTip(kind = "to", overrides = {}) {
   const sourceKind = String(kind || "to").trim();
+  if (sourceKind === "Triangle") {
+    // arrows.meta: Stealth[inset=0pt, angle=60:2.7pt 3.6]. The angle
+    // projects a pen-dependent radius onto each axis *before* user overrides.
+    const projection = factor => ({
+      dimension: lineWidthFromPt(2.7 * factor), lineWidthFactor: 3.6 * factor, outerFactor: 0
+    });
+    return createArrowTip("Stealth", {
+      inset: 0, customInset: true,
+      ...(!overrides.customLength && { lengthSpec: projection(Math.sqrt(3) / 2) }),
+      ...(!overrides.customWidth && { widthSpec: projection(1) }),
+      ...overrides
+    });
+  }
   const normalizedKind = overrides.meta === true && sourceKind === "square"
     ? "square"
     : normalizeArrowKind(sourceKind);
@@ -231,6 +244,22 @@ export function createArrowTip(kind = "to", overrides = {}) {
     ...(["To", ">", "<"].includes(sourceKind) ? { toAlias: true } : {}),
     ...([">", "<"].includes(sourceKind) ? { symbolicDirection: sourceKind } : {})
   };
+}
+
+// The pen supplied to the renderer is already scaled. Convert only the
+// physical dimensions, never the coefficients that multiply that pen.
+export function scalePointedMetaArrow(tip, scale) {
+  if (scale === 1 || !tip.meta || (tip.kind !== "stealth" && tip.kind !== "latex")) return tip;
+  const scaled = { ...tip };
+  if (!tip.customLength && !tip.lengthExplicit && !tip.lengthSpec) {
+    scaled.lengthSpec = { dimension: lineWidthFromPt(3), lineWidthFactor: 4.5, outerFactor: .8 };
+  }
+  for (const key of ["length", "width", "inset"]) {
+    if (Number.isFinite(tip[key])) scaled[key] = tip[key] * scale;
+    const spec = scaled[key + "Spec"];
+    if (spec) scaled[key + "Spec"] = { ...spec, dimension: spec.dimension * scale };
+  }
+  return scaled;
 }
 
 function legacyArrowTipBase(kind) {
@@ -403,6 +432,7 @@ export function latexArrowGeometryFromLineWidth(lineWidth, scales = 1) {
   return {
     length,
     assemblyLength: lineWidthFromPt(arrowLengthPt),
+    width: lineWidthFromPt(arrowWidthPt),
     halfWidth: lineWidthFromPt(halfWidthPt),
     lineWidth: lineWidthFromPt(arrowLineWidthPt),
     shorten: length,
@@ -528,19 +558,20 @@ export function stealthMetaArrowGeometryFromLineWidth(lineWidth, scales = {}) {
   const baseLengthPt = explicitLengthPt ?? (3 + 4.5 * pathLineWidthPt);
   const lengthPt = baseLengthPt * lengthScale;
   const widthPt = (explicitWidthPt ?? (0.75 * baseLengthPt)) * widthScale;
-  const insetPt = 0.325 * baseLengthPt * lengthScale;
+  const insetPt = (Number.isFinite(options.insetPt) ? options.insetPt : 0.325 * baseLengthPt) * lengthScale;
   const arrowLineWidthPt = Math.min(pathLineWidthPt, 0.25 * Math.max(0.01, lengthPt - insetPt));
   const halfWidthBeforeMiterPt = widthPt / 2;
   const safeWidthPt = Math.max(0.01, widthPt);
   const safeHalfWidthPt = Math.max(0.01, halfWidthBeforeMiterPt);
 
-  const frontMiterPt = 0.5 * Math.hypot(2 * (lengthPt - insetPt) / safeWidthPt, 1) * arrowLineWidthPt;
+  // The front edges go to the two outer corners, not to the notch.
+  const frontMiterPt = 0.5 * Math.hypot(2 * lengthPt / safeWidthPt, 1) * arrowLineWidthPt;
   const outerAngle = Math.atan2(lengthPt, safeHalfWidthPt);
   const insetAngle = Math.atan2(insetPt, safeHalfWidthPt);
   const halfAngleDelta = (outerAngle - insetAngle) / 2;
   const backMiterRadiusPt = 0.5 * (1 / Math.max(1e-9, Math.tan(halfAngleDelta))) * arrowLineWidthPt;
   const backMiterAngle = insetAngle + halfAngleDelta;
-  const backMiterPt = Math.sin(backMiterAngle) * backMiterRadiusPt;
+  const backMiterPt = insetPt === 0 ? 0.5 * arrowLineWidthPt : Math.sin(backMiterAngle) * backMiterRadiusPt;
   const topMiterPt = Math.cos(backMiterAngle) * backMiterRadiusPt;
   const insetMiterPt = 0.5 * Math.hypot(2 * insetPt / safeWidthPt, 1) * arrowLineWidthPt;
   const innerLengthPt = Math.max(0, lengthPt - frontMiterPt - backMiterPt);
@@ -561,6 +592,7 @@ export function stealthMetaArrowGeometryFromLineWidth(lineWidth, scales = {}) {
   return {
     length: lineWidthFromPt(innerLengthPt),
     assemblyLength: lineWidthFromPt(lengthPt),
+    width: lineWidthFromPt(widthPt),
     halfWidth: lineWidthFromPt(halfWidthPt),
     insetDistance: lineWidthFromPt(insetDistancePt),
     lineWidth: lineWidthFromPt(arrowLineWidthPt),
