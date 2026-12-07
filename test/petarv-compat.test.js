@@ -1276,7 +1276,16 @@ test("normalizes GameBoy matrix and edge label TeX macros", () => {
   assert.doesNotMatch(svg, /\\bm|\\vdots|\\ddots|\\emph/);
   assert.match(svg, />→</);
   assert.match(svg, />⋮</);
-  assert.match(svg, />⋱</);
+  // TeX Live fontmath.ltx: 1mu, a CMR period, then two 2mu gaps;
+  // \showbox reports the three hboxes shifted -7, -4 and -1pt.
+  const dots = assertNativeText(svg, "...");
+  assert.equal(dots.text, "...");
+  dots.glyphs.forEach((dot, i) => {
+    assert.equal(dot.family, "TikZKitCMR10");
+    assert.equal(dot.size, 10);
+    expectClose(dot.x, 0.55554 + i * (2.77779 + 1.11108), 0.00015);
+    expectClose(dot.y, [-7, -4, -1][i]);
+  });
   assert.match(svg, />palette</);
   const tiny = assertNativeText(svg, "↓");
   assert.equal(tiny.glyphs[0].size, 5);

@@ -266,11 +266,15 @@ export function computeAxisRanges(axisOptions, addplots, { enlargeZ = true, ...o
   // Small quartile ranges and probability densities can be below .001 in
   // data units. Keep those and the outer surface facets distinct on projection.
   const preciseFrame = hasSurfacePlot || addplots.some(plot => plot.boxplot || plot.histogram || plot.matrixSurvey);
+  // Keep the pair at survey precision when a limit is supplied: rounding an
+  // inferred maximum to .000 can put it below an explicit minimum of .0001.
+  const preciseX = xLog || preciseFrame || errorX || hasExplicitXMin || hasExplicitXMax;
+  const preciseY = yLog || preciseFrame || errorY || hasExplicitYMin || hasExplicitYMax;
   const ranges = {
-    xMin: roundResolvedAxisValue(xMin, xLog || preciseFrame || errorX, "x"),
-    xMax: roundResolvedAxisValue(xMax, xLog || preciseFrame || errorX, "x"),
-    yMin: roundResolvedAxisValue(yMin, yLog || preciseFrame || errorY, "y"),
-    yMax: roundResolvedAxisValue(yMax, yLog || preciseFrame || errorY, "y"),
+    xMin: roundResolvedAxisValue(xMin, preciseX, "x"),
+    xMax: roundResolvedAxisValue(xMax, preciseX, "x"),
+    yMin: roundResolvedAxisValue(yMin, preciseY, "y"),
+    yMax: roundResolvedAxisValue(yMax, preciseY, "y"),
     zMin: roundResolvedAxisValue(zMin, zLog, "z"),
     zMax: roundResolvedAxisValue(zMax, zLog, "z")
   };

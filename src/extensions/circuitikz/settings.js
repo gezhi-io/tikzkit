@@ -16,12 +16,14 @@ const keys = new Set(["bipoles/length", "bipoles/thickness", "bipoles/border mar
   "power supplies/scale", "power supplies/thickness", "monopoles/vcc/width", "monopoles/vcc/arrow", "monopoles/vee/arrow",
   "monopoles/ground/connectionthickness", "monopoles/ground/thickness", "monopoles/rground/thickness", "monopoles/tground/thickness",
   "nodes width", "open poles fill", "poles/open fill opacity", "poles/full fill opacity", "color",
+  "transistors/scale", "transistors/thickness", "tripoles/thickness", "tripoles/mos style",
   "sources/scale", "current arrow scale", "voltage/shift", "voltage/bump a",
   "voltage/european label distance", "voltage/straight label distance", "voltage shift sources adjust"]);
 const sourceKey = /^bipoles\/(?:vsource|dcvsource|vsourcesin|vsourcesquare|vsourcetri)\/(?:width|height|voltage\/(?:bump a|additional shift|european label distance|straight label distance))$/;
 const potentiometerKey = /^bipoles\/(?:generic )?potentiometer\/(?:width|height|height 2|wiper pos)$/;
 const diagonalResistorKey = /^bipoles\/(?:vresistor|tgeneric|resistivesens|thermistor)\/(?:width|height)$/;
 const antennaKey = /^monopoles\/(?:antenna|bareantenna|[rt]xantenna)\/(?:width|label\/[xy]anchor)$/;
+const mosfetKey = /^tripoles\/(?:nmos|pmos)\/(?:width|height|(?:gate|base) (?:width|height)|arrow pos)$/;
 
 export function withCircuitikzKeys(state, options) {
   let result = state;
@@ -70,7 +72,7 @@ export function withCircuitikzKeys(state, options) {
                (key === "voltage" && ["straight", "european", "curved"].includes(value))) {
       stored = key === "straight voltages" || value === "straight" ? "straight" : "european";
       key = "voltage/generator label mode";
-    } else if (!keys.has(key) && !sourceKey.test(key) && !potentiometerKey.test(key) && !diagonalResistorKey.test(key) && !antennaKey.test(key)) continue;
+    } else if (!keys.has(key) && !sourceKey.test(key) && !potentiometerKey.test(key) && !diagonalResistorKey.test(key) && !antennaKey.test(key) && !mosfetKey.test(key)) continue;
     if (result === state) result = { ...state };
     result[key] = stored;
   }

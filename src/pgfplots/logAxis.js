@@ -48,7 +48,7 @@ export function axisLogMajorTickValues(axisOptions = {}, axis, min, max, desired
   return ticks;
 }
 
-export function axisLogMinorTickValues(axisOptions = {}, axis, majorTicks = [], min, max, nativeTickMarks = false) {
+export function axisLogMinorTickValues(axisOptions = {}, axis, majorTicks = [], min, max, nativePositions = false) {
   const base = axisLogBase(axisOptions, axis);
   if (Math.abs(base - DEFAULT_DISPLAY_LOG_BASE) > 1e-12) return [];
   const exponents = majorTicks
@@ -64,18 +64,17 @@ export function axisLogMinorTickValues(axisOptions = {}, axis, majorTicks = [], 
   const maxExponent = logarithm(high, base);
   // PGF's automatic major list ends at MAX + 0.5*H (+0.001 in log
   // coordinates for rounding); its final candidate is never subdivided.
-  const lastDecade = nativeTickMarks ? Math.floor(maxExponent + .5 + .001 / Math.log(base)) : Math.ceil(maxExponent);
+  const lastDecade = nativePositions ? Math.floor(maxExponent + .5 + .001 / Math.log(base)) : Math.ceil(maxExponent);
   const ticks = [];
   function addInterval(decade) {
-    // The native tick path includes i=1 (under the major), unlike a list
-    // of strictly intermediate values for grids or datavis visualizers.
-    for (let multiplier = nativeTickMarks ? 1 : 2; multiplier <= 9; multiplier += 1) {
+    // The native tick and grid passes include i=1 underneath the major.
+    for (let multiplier = nativePositions ? 1 : 2; multiplier <= 9; multiplier += 1) {
       const value = roundLogValue(multiplier * decade);
       if (value >= low * (1 - 1e-10) && value <= high * (1 + 1e-10)) ticks.push(value);
     }
   }
   const explicit = axisOptions[`${axis}tick`] ?? axisOptions[`${axis} tick`];
-  if (nativeTickMarks && explicit != null && explicit !== "") {
+  if (nativePositions && explicit != null && explicit !== "") {
     // PGF subdivides every supplied interval, but not the final listed tick.
     for (const anchor of majorTicks.slice(0, -1)) addInterval(Number(anchor));
   } else {

@@ -94,13 +94,13 @@ function renderAxisTickPass(axisOptions = {}, addplots = [], ranges = {}, geomet
   const xTicks = xTicksDisabled ? [] : tickModel.x.values;
   const yTicks = yTicksDisabled ? [] : tickModel.y.values;
   const finalRanges = axisOptions["datavis axis label placement"] ? ranges : geometry.transformRanges || ranges;
-  const datavis = Boolean(axisOptions["datavis axis label placement"] || axisOptions["datavis boxed axes"] || axisOptions["datavis clean axes"]);
+  const datavis = usesDatavisTicks(axisOptions);
   const xMinorTicks = xTicksDisabled || minorTicksDisabled
     ? []
-    : axisMinorTickValues(axisOptions, "x", xTicks, finalRanges.xMin, finalRanges.xMax, addplots, !datavis && !axisOptions["x minor tick visualized"]);
+    : axisMinorTickValues2D(axisOptions, "x", xTicks, finalRanges.xMin, finalRanges.xMax, addplots);
   const yMinorTicks = yTicksDisabled || minorTicksDisabled
     ? []
-    : axisMinorTickValues(axisOptions, "y", yTicks, finalRanges.yMin, finalRanges.yMax, addplots, !datavis && !axisOptions["y minor tick visualized"]);
+    : axisMinorTickValues2D(axisOptions, "y", yTicks, finalRanges.yMin, finalRanges.yMax, addplots);
   const xLabels = axisRenderedTickLabels(axisOptions, "x", axisOptions.xticklabels, xTicks,
     axisTickNumberFormat(axisOptions, "x"), axisOptions.xticklabel);
   const yLabels = axisRenderedTickLabels(axisOptions, "y", axisOptions.yticklabels, yTicks,
@@ -638,11 +638,22 @@ function explicitMinorTickValues(axisOptions = {}, axis, addplots = []) {
   return hasExplicitTickOption(raw) ? axisTickValues(raw, axis, addplots) : null;
 }
 
-export function axisMinorTickValues(axisOptions = {}, axis, majorTicks = [], min, max, addplots = [], nativeTickMarks = false) {
+// pgfplotsticks.code.tex replays the same prepared positions for 2D minor
+// ticks and grids, including the first subdivision on a logarithmic decade.
+export function axisMinorTickValues2D(options, axis, majorTicks, min, max, addplots) {
+  return axisMinorTickValues(options, axis, majorTicks, min, max, addplots,
+    !usesDatavisTicks(options) && !options[`${axis} minor tick visualized`]);
+}
+
+function usesDatavisTicks(options) {
+  return Boolean(options["datavis axis label placement"] || options["datavis boxed axes"] || options["datavis clean axes"]);
+}
+
+export function axisMinorTickValues(axisOptions = {}, axis, majorTicks = [], min, max, addplots = [], nativePositions = false) {
   const explicit = explicitMinorTickValues(axisOptions, axis, addplots);
   if (explicit) return explicit;
   return isLogAxis(axisOptions, axis)
-    ? axisLogMinorTickValues(axisOptions, axis, majorTicks, min, max, nativeTickMarks)
+    ? axisLogMinorTickValues(axisOptions, axis, majorTicks, min, max, nativePositions)
     : automaticMinorTickValues(axisOptions, axis, majorTicks, min, max);
 }
 

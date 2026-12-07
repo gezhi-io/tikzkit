@@ -5,6 +5,7 @@ import { layoutNativeMath } from "../tex/mathBox.js";
 import { layoutNativeText, layoutNativeTextRun, nativeTypewriterFont } from "../tex/textBox.js";
 import { expandTheNumexpr } from "../tex/etexArithmetic.js";
 import { TUBE_DEFAULTS, tubeGeometry } from "../extensions/circuitikz/tubes.js";
+import { mosfetNodeGeometry, mosfetNodeSettings, mosfetTerminals } from "../extensions/circuitikz/mosfetNodes.js";
 import { fixedCapacitorItems, fixedCapacitorSettings } from "../extensions/circuitikz/capacitors.js";
 import { circuitikzMonopoleKind } from "../extensions/circuitikz/monopoles.js";
 import { isMonopoleShape, monopoleModel, monopolePaintItems } from "../extensions/circuitikz/monopoleNodes.js";
@@ -3694,11 +3695,14 @@ function circuitikzTransistorSize(env = {}) {
   return { width: roundNumber(1.75 * scale), height: roundNumber(1.55 * scale) };
 }
 
-function circuitikzMosfetNodeSize(env = {}) {
-  const scale = circuitikzLengthScale(env);
-  // pgfcirctripoles.tex gives the plain MOS body a width of .7 Rlen and a
-  // height of 1.1 Rlen. Its origin is the right-hand D/S spine.
-  return { width: roundNumber(0.7 * scale), height: roundNumber(1.1 * scale) };
+function circuitikzMosfetSettings(kind, options, env, canvas = 1) {
+  return mosfetNodeSettings(kind, withCircuitikzKeys(env.circuitikz || {}, options),
+    env.variables, nodeOptionScale(options, env) * canvas);
+}
+
+function circuitikzMosfetNodeSize(kind, options, env) {
+  const { width, height } = circuitikzMosfetSettings(kind, options, env);
+  return { width, height };
 }
 
 function circuitikzTubeSize(env = {}, options = {}) {
@@ -5770,14 +5774,8 @@ function circuitikzMosfetLocalAnchor(anchorRaw, size = {}) {
   const anchor = String(anchorRaw || "").trim().toUpperCase();
   const halfWidth = (Number(size.width) || 0) / 2;
   const halfHeight = (Number(size.height) || 0) / 2;
-  const kind = size.shapeData?.mosfetKind || "nmos";
   if (size.shapeData?.mosfetNode) {
-    if (anchor === "G" || anchor === "GATE" || anchor === "B" || anchor === "BASE") {
-      return { x: -(Number(size.width) || 0), y: 0 };
-    }
-    if (anchor === "S" || anchor === "SOURCE") return { x: 0, y: kind === "pmos" ? halfHeight : -halfHeight };
-    if (anchor === "D" || anchor === "DRAIN") return { x: 0, y: kind === "pmos" ? -halfHeight : halfHeight };
-    return null;
+    return mosfetTerminals(size, size.shapeData.mosfetKind)[anchor] || null;
   }
   const gateDistance = Number(size.shapeData?.gateDistance) || halfWidth;
   if (anchor === "G" || anchor === "GATE") return { x: gateDistance, y: 0 };
@@ -5869,7 +5867,7 @@ function circuitikzMosfetNodeKind(options = {}) {
 }
 
 function circuitikzMosfetNodeArrows(options = {}, env = {}) {
-  const local = String(options["tripoles/mos style"] || "").trim();
+  const local = String(options["circuitikz/tripoles/mos style"] ?? options["tripoles/mos style"] ?? "").trim();
   if (options.noarrowmos || local === "no arrows") return false;
   if (options.arrowmos || local === "arrows") return true;
   return String(env.circuitikz?.["tripoles/mos style"] || "").trim() === "arrows";
@@ -10273,7 +10271,7 @@ function addNodeItemsWithFont(node, ir, env) {
   // transform shape scales the background coordinates and text.
   // Only a backend canvas transform scales its physical pen, gap and corner inset.
   const monopole = isMonopoleShape(shape);
-  const paintEnv = nativeOutline || monopole ? env : nodeEnv;
+  const paintEnv = nativeOutline || monopole || shape === "circuitikzMosfet" ? env : nodeEnv;
   const scaledStyle = scaleCanvasStyle(node.options?.[MONOPOLE_INLINE_PEN] || rawStyle, paintEnv);
   const patternDefinition = scaledStyle.pattern ? nodeEnv.patterns?.[scaledStyle.pattern] : null;
   const style = patternDefinition ? { ...scaledStyle, patternDefinition } : scaledStyle;
@@ -10389,7 +10387,9 @@ function addNodeItemsWithFont(node, ir, env) {
       y: point.y,
       width: size.width,
       height: size.height,
-      style: circuitikzTransistorNodeStyle(style, nodeEnv)
+      rotation, strokeBoundsIncluded: true,
+      style: { ...style, stroke: style.stroke && style.stroke !== "none" ? style.stroke : "black", fill: "none",
+        lineWidth: style.lineWidth ?? lineWidthFromPt(.4) }
     });
   } else if (shape === "circuitikzTransistor") {
     ir.items.push({
@@ -13056,10 +13056,12 @@ function nodeShapeData(options = {}, env = {}, text, layoutSize = null) {
     shapeBorderRotate: numberOption(options["shape border rotate"], 0),
     shapeBorderUsesIncircle: tikzBoolean(options["shape border uses incircle"])
   });
+  const mosfetKind = circuitikzMosfetNodeKind(options);
   return {
     knotCrossing: Boolean(options["knot crossing"] || normalizeShapeName(options.shape) === "knot crossing"),
-    mosfetKind: circuitikzMosfetNodeKind(options),
-    mosfetNode: Boolean(circuitikzMosfetNodeKind(options)),
+    mosfetKind,
+    mosfetNode: Boolean(mosfetKind),
+    ...(mosfetKind ? { mosfetSettings: circuitikzMosfetSettings(mosfetKind, options, env, canvasLengthScale(env)) } : {}),
     mosfetArrows: circuitikzMosfetNodeArrows(options, env),
     mosfetEmptyCircle: Boolean(options.emptycircle),
     mosfetNoCircle: Boolean(options.nocircle),
@@ -14363,7 +14365,8 @@ function estimateNodeLayoutSize(text, options = {}, env = { variables: {} }) {
   if (options["op amp"]) return circuitikzOpAmpSize(env);
   const mono = circuitikzMonopoleKind(options);
   if (mono) return circuitikzMonopoleSize(mono, options, env);
-  if (circuitikzMosfetNodeKind(options)) return circuitikzMosfetNodeSize(env);
+  const mosfetKind = circuitikzMosfetNodeKind(options);
+  if (mosfetKind) return circuitikzMosfetNodeSize(mosfetKind, options, env);
   if (circuitikzTransistorKind(options)) return circuitikzTransistorSize(env);
   if (circuitikzTubeKind(options)) return circuitikzTubeSize(env, options);
   if (circuitikzQuadpoleKind(options)) return circuitikzQuadpoleSize(env, options);
@@ -18738,6 +18741,11 @@ function includeItemBounds(item, include) {
   if (item.type === "nodeBox") {
     const foregroundOuterX = Math.max(0, Number(item.foregroundOuterSep?.x) || 0);
     const foregroundOuterY = Math.max(0, Number(item.foregroundOuterSep?.y) || 0);
+    if (item.shape === "circuitikzMosfet") {
+      const { minX, minY, maxX, maxY } = mosfetNodeGeometry(item).bounds;
+      includeRotatedItemRectangle(item.x + minX, item.y + minY, item.x + maxX, item.y + maxY, item, include);
+      return;
+    }
     if (item.shapeData?.tubeKind) {
       const bounds = tubeGeometry(item, item.shapeData.tubeKind, item.shapeData.tubeSettings).bounds;
       includeRotatedItemRectangle(item.x + bounds.minX, item.y + bounds.minY,

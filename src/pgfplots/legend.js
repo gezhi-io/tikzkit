@@ -18,6 +18,7 @@ import { axisPlotHandler } from "./plotHandler.js";
 import { cmMathMetrics } from "../tex/cmMathMetrics.js";
 import { layoutLineLegend, legendDimensionFont } from "./legendMatrix.js";
 import { axisDescriptionPoint } from "./labels.js";
+import { pgfplotsUsesNative2DText } from "./axisOptions.js";
 
 const TEX_PT_PER_CM = 28.45274;
 const PGFPLOTS_LEGEND_OUTER_XSEP = 3 / TEX_PT_PER_CM;
@@ -130,7 +131,7 @@ export function renderLegendEntries(axisOptions, _ranges, geometry, bodyEntries 
       ? LINE_LEGEND_WIDTH
       : Math.max(0.28, 0.42 * fontScale / 0.7);
   const columnCount = legendColumnCount(axisOptions, entries.length);
-  const measureCells = filledImages.some(Boolean) || columnCount > 1 || entries.some((entry, i) =>
+  const measureCells = pgfplotsUsesNative2DText(axisOptions) || filledImages.some(Boolean) || columnCount > 1 || entries.some((entry, i) =>
     parseMathText(entry) || entry.includes("$") || images[i].onlyMarks || images[i].fractions.some(f => f !== .5));
   const nativeMatrix = measureCells
     ? layoutLineLegend(entries, { font, fontScale, columns: columnCount, axisOptions, mathOptions, images, dimensionFont })

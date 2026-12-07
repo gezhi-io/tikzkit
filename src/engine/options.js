@@ -504,6 +504,9 @@ export function normalizeOptions(command, rawOptions, env) {
     }
     if (key === "opacity") {
       style.opacity = Number(value);
+      // This TikZ key writes both paint registers, replacing earlier overrides.
+      delete style.fillOpacity;
+      delete style.strokeOpacity;
       continue;
     }
     if (key === "fill opacity") {

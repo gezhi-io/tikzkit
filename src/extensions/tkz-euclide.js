@@ -1,5 +1,7 @@
 import { evaluateMath, roundNumber } from "../engine/math.js";
 import { parseOptions, splitTopLevel } from "../engine/options.js";
+import { PGF_SP, pgfDimension, pgfFixedReciprocal, pgfPrintDimension } from "../engine/pgf-fixed-point.js";
+import { pgfDirectionDegreesSp, pgfNormalisedDirectionSp } from "../pgf/normalisedDirection.js";
 
 const IMPLEMENTED_COMMANDS = [
   "usetkzobj",
@@ -779,17 +781,10 @@ function expandInterLC(source, afterName, state, diagnostics) {
   const useExplicitRadius = Object.hasOwn(options, "R");
   const useRadiusNodes = Object.hasOwn(options, "with nodes");
 
-  let radius = Number.NaN;
-  if (useExplicitRadius) {
-    radius = dimensionToCentimeters(resolveNumericMacros(circleNames[1], state));
-  } else if (useRadiusNodes) {
-    const radiusStart = circleNames[1] && state.points.get(circleNames[1]);
-    const radiusEnd = circleNames[2] && state.points.get(circleNames[2]);
-    if (radiusStart && radiusEnd) radius = distanceBetween(radiusStart, radiusEnd);
-  } else {
-    const radiusPoint = circleNames[1] && state.points.get(circleNames[1]);
-    if (radiusPoint && center) radius = distanceBetween(center, radiusPoint);
-  }
+  const radiusStart = useRadiusNodes ? state.points.get(circleNames[1]) : center;
+  const radiusEnd = state.points.get(circleNames[useRadiusNodes ? 2 : 1]);
+  const radius = useExplicitRadius ? dimensionToCentimeters(resolveNumericMacros(circleNames[1], state))
+    : radiusStart && radiusEnd ? distanceBetween(radiusStart, radiusEnd) : Number.NaN;
 
   if (!lineNames || !firstLinePoint || !secondLinePoint || !center || !Number.isFinite(radius) || radius <= 0) {
     warn(diagnostics, `Could not resolve tkzInterLC inputs (${line.content})(${circle.content})`);
@@ -802,7 +797,8 @@ function expandInterLC(source, afterName, state, diagnostics) {
     return { text: "", end: circle.end };
   }
 
-  intersections = orderLineCircleIntersections(intersections, firstLinePoint, secondLinePoint, center, options, state);
+  intersections = orderLineCircleIntersections(intersections, firstLinePoint, secondLinePoint, center,
+    radius, useExplicitRadius ? null : [radiusStart, radiusEnd], options, state);
   state.pointResults = intersections;
   return {
     text: [
@@ -2153,35 +2149,57 @@ function orderCircleCircleIntersections(intersections, firstCenter, secondCenter
   return [first, second];
 }
 
-function orderLineCircleIntersections(intersections, lineStart, lineEnd, center, options, state) {
-  let [first, second] = intersections;
-  // tkzInterLCR constructs points from transformed node anchors. In TeX Live,
-  // an enlarging uniform picture scale changes the seed order for a sloped
-  // line before the documented near/common controls are applied. Retain that
-  // observable legacy behavior here instead of treating the transform as a
-  // post-processing-only SVG concern.
-  if (state.pictureScale > 1 + 1e-10 && Math.abs(lineEnd.y - lineStart.y) > 1e-10) {
-    [first, second] = [second, first];
-  }
-  const nearestTo = (target) => {
-    if (!target || distanceBetween(target, first) < distanceBetween(target, second)) return;
-    [first, second] = [second, first];
-  };
+function tkzInverseScale(scale) {
+  // tkz-euclide.sty patches pgfmathreciprocal@@'s four .1 multiplications
+  // to a single dimexpr division. Integer and large divisors are unpatched.
+  if (Number.isInteger(scale) || Math.trunc(scale) > 100) return pgfFixedReciprocal(scale);
+  const divisor = Math.round(Number(pgfPrintDimension(scale)) * 100000);
+  return pgfDimension(Math.trunc(1e9 / divisor) / 10000);
+}
 
-  if (options.near === true || String(options.near).trim().toLowerCase() === "true") {
-    nearestTo(lineStart);
-  } else if (typeof options.common === "string" && options.common.trim()) {
-    const common = state.points.get(options.common.trim());
-    // tkz-euclide keeps a requested common contact in tkzSecondPointResult.
-    // This intentionally differs from `near` and `next to`, which select the
-    // first result closest to their reference point.
-    if (common && distanceBetween(common, second) > distanceBetween(common, first)) {
-      [first, second] = [second, first];
-    }
-  } else if (typeof options["next to"] === "string" && options["next to"].trim()) {
-    nearestTo(state.points.get(options["next to"].trim()));
+function orderLineCircleIntersections(contacts, lineStart, lineEnd, center, radius, radiusNodes, options, state) {
+  const scale = pgfDimension(state.pictureScale) || 1;
+  const inverse = tkzInverseScale(scale);
+  const cmSp = Math.trunc(PGF_SP * 72.27 / 2.54);
+  const roundTrip = sp => Math.trunc(Math.trunc(sp * scale) * inverse);
+  // tkzDefPoint places a temporary coordinate, then a named coordinate at its anchor.
+  const component = cm => roundTrip(roundTrip(Math.trunc(pgfDimension(cm) * cmSp)));
+  const anchor = p => ({ x: component(p.x), y: component(p.y) });
+  const place = (x, y) => ({ x: roundTrip(x), y: roundTrip(y) });
+  const a = anchor(lineStart), b = anchor(lineEnd), o = anchor(center);
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const side = (dx * (o.y - a.y) - dy * (o.x - a.x)) / Math.hypot(dx, dy);
+  let first, second, reversed = false;
+
+  if (Math.round(Math.abs(side)) < pgfDimension(0.05) * PGF_SP) {
+    // tkzInterLCR places the forward border point, reads its anchor back,
+    // then tkzCSym reflects *that anchor*. Rounding can put the directed
+    // angle on either side of zero even for a mathematically exact diameter.
+    const r = Math.round(radiusNodes ? distanceBetween(anchor(radiusNodes[0]), anchor(radiusNodes[1])) : radius * cmSp);
+    const unit = pgfNormalisedDirectionSp(dx, dy);
+    second = place(o.x + Math.trunc(r * unit.x / PGF_SP), o.y + Math.trunc(r * unit.y / PGF_SP));
+    first = place(2 * o.x - second.x, 2 * o.y - second.y);
+  } else {
+    // Off-center, the positive rotation from the projected radius is raw
+    // result one; reversing the input line must not reverse that rotation.
+    reversed = side > 0;
+    first = anchor(contacts[reversed ? 1 : 0]);
+    second = anchor(contacts[reversed ? 0 : 1]);
   }
-  return [first, second];
+
+  const common = state.points.get(options.common);
+  const nextTo = state.points.get(options["next to"]);
+  const target = isEnabledOption(options, "near") ? a : !common && nextTo ? anchor(nextTo) : null;
+  let swap;
+  if (target) {
+    swap = Math.round(distanceBetween(target, first)) >= Math.round(distanceBetween(target, second));
+  } else if (common) {
+    swap = Math.round(distanceBetween(anchor(common), second)) >= PGF_SP;
+  } else {
+    const slope = p => pgfDirectionDegreesSp(p.x - first.x, p.y - first.y);
+    swap = normalizedPositiveAngle(slope(o) - slope(second)) >= 180;
+  }
+  return reversed !== swap ? [contacts[1], contacts[0]] : contacts;
 }
 
 function pictureUniformScale(source, afterPictureBegin, state) {

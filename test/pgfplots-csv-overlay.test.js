@@ -343,7 +343,8 @@ test("plain legend matrix uses native text row height and vertical padding", () 
   const box = commands[0].match(/^\\draw\[[^\]]+\] \(([-\d.]+),([-\d.]+)\).*\(([-\d.]+),([-\d.]+)\) -- cycle;$/);
 
   assert.ok(box, commands[0]);
-  assert.ok(Math.abs((Number(box[2]) - Number(box[4])) - 28.8 / 28.45274) < 1e-3);
+  // MacTeX border path (not outer anchors), in TeX pt, for these two rows.
+  assert.ok(Math.abs((Number(box[2]) - Number(box[4])) * 72.27 / 2.54 - 28.8891) < .005);
 });
 
 test("PGFPlots tick label styles preserve separators, rotation, anchors, and nested scaled-ticks policy", () => {

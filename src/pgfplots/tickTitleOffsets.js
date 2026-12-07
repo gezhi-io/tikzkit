@@ -3,7 +3,6 @@ import { parseOptions } from "../engine/options.js";
 import { parseTikzFontPatch } from "../tex/fontSpec.js";
 import { layoutNativeText } from "../tex/textBox.js";
 import { layoutNativeMath } from "../tex/mathBox.js";
-import { isPgfplotsIntervalPlot } from "./intervalPlots.js";
 import { pgfplotsRoleFontCommand } from "./fonts.js";
 import { resolveAxisTitleStyle } from "./axisTitleStyles.js";
 import { isMiddleAxis } from "./geometry.js";
@@ -14,14 +13,11 @@ import { axisRenderedTickLabels, axisTickLabelInnerSep, axisTickLabelStyleOption
 // and bar axes. An absent distance leaves complex tick layouts to the caller.
 export function measuredTickTitleOffsets(axisModel) {
   const { options, ticks } = axisModel;
-  const grouped = options["pgfplots bar category axis"];
   if (options["pgfplots 3d surface"] || !pgfplotsUsesNative2DText(options) || isMiddleAxis(options)) return {};
   const measured = {};
   for (const axis of ["x", "y"]) {
-    const { both, labelSide } = pgfplotsTickSides(options, axis);
-    const barLabels = (grouped || isPgfplotsIntervalPlot(options)) &&
-      (options[`${axis}ticklabels`] || (grouped && !options[`pgfplots symbolic ${axis} labels`]));
-    if (!options[`${axis}label`] || labelSide === "middle" || (both && labelSide !== "upper" && !barLabels) ||
+    const { labelSide } = pgfplotsTickSides(options, axis);
+    if (!options[`${axis}label`] || labelSide === "middle" ||
       options[`extra ${axis} ticks`] !== undefined || options[`${axis} axis label offset`] !== undefined) continue;
     const title = resolveAxisTitleStyle(options, axis);
     if (!title.nearTicks || parseOptions(title.style).at !== undefined) continue;

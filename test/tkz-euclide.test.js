@@ -372,6 +372,8 @@ test("reproduces tkz-euclide line-circle result ordering under a magnifying pict
   \tkzInterLC[near,/tikz/overlay](M,H)(M,B)\tkzGetPoints{Near}{Far}
   \tkzInterLC[common=C,/tikz/overlay](C,H)(M,B)\tkzGetPoints{Other}{Common}
   \tkzInterLC[R,/tikz/overlay](A,B)(M,1.5)\tkzGetPoints{RadiusLeft}{RadiusRight}
+  \tkzDefPoints{-2/0/Q,-1/2/S}
+  \tkzInterLC(Q,S)(Q,A)\tkzGetPoints{TranslatedFirst}{TranslatedSecond}
 \end{tikzpicture}`;
   const result = tikzToSvg(source, { mathRenderer: "svg-text" });
 
@@ -386,6 +388,48 @@ test("reproduces tkz-euclide line-circle result ordering under a magnifying pict
   assert.deepEqual(result.ir.coordinates.Common, result.ir.coordinates.C);
   assert.deepEqual(result.ir.coordinates.RadiusLeft, { x: 0.75, y: 0 });
   assert.deepEqual(result.ir.coordinates.RadiusRight, { x: 5.25, y: 0 });
+  assert.ok(result.ir.coordinates.TranslatedFirst.y < 0 && result.ir.coordinates.TranslatedSecond.y > 0);
+});
+
+test("binds both common-result pairs to the MacTeX contacts at each picture scale", () => {
+  const source = readFileSync(new URL("./fixtures/examples/tkz-euclide/line-circle-common-result.tex", import.meta.url), "utf8");
+  // Page-space y (cm), measured with pgftransformreset and pgfpointanchor.
+  const measurements = [
+    [1, -1.788726, 1.788726, -1.788726, 1.788726],
+    [1.25, -2.235942, 2.235933, -2.235980, 2.235971],
+    [1.5, 2.682229, -2.681941, 2.682229, -2.681941],
+    [2, -3.577452, 3.577452, -3.577452, 3.577452],
+    [0.75, 1.341437, -1.341401, 1.341459, -1.341423]
+  ];
+  for (const [scale, ...expected] of measurements) {
+    const result = tikzToSvg(source.replace("scale=1.25", `scale=${scale}`));
+    assert.deepEqual(result.diagnostics, []);
+    for (const [i, name] of ["E", "C", "Other", "Common"].entries()) {
+      assert.ok(Math.abs(result.ir.coordinates[name].y - expected[i]) < 0.0015, `scale=${scale}, ${name}`);
+    }
+  }
+});
+
+test("uses directed secant ordering, selector precedence, and the native one-point common tolerance", () => {
+  const source = String.raw`
+\usepackage{tkz-euclide}
+\begin{tikzpicture}
+  \tkzDefPoints{0/0/O,2/0/R,-3/1/A,3/1/B,-0.01/0/S,1/2/H}
+  \tkzInterLC(A,B)(O,R)\tkzGetPoints{P}{Q}
+  \tkzInterLC(B,A)(O,R)\tkzGetFirstPoint{Reverse}
+  \tkzInterLC[next to=A](A,B)(O,R)\tkzGetFirstPoint{Next}
+  \tkzInterLC[R,common=S](O,R)(O,0.01)\tkzGetSecondPoint{Within}
+  \tkzInterLC[next to=H](O,H)(O,R)\tkzGetFirstPoint{Upper}
+  \tkzInterLC[near,next to=A,common=Upper](O,H)(O,R)\tkzGetFirstPoint{N}
+\end{tikzpicture}`;
+  const result = tikzToSvg(source);
+  const { P, Q, Reverse, Next, Within, N } = result.ir.coordinates;
+  assert.deepEqual(result.diagnostics, []);
+  assert.ok(P.x > 0 && Q.x < 0);
+  assert.deepEqual(Reverse, P);
+  assert.deepEqual(Next, Q);
+  assert.equal(Within.x, 0.01); // Both contacts are within 1pt; keep raw second.
+  assert.ok(N.y > 0); // near wins; on a distance tie MacTeX swaps the raw pair.
 });
 
 test("keeps the scaled Thales triangle on the native line-circle result", () => {

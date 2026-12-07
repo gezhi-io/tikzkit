@@ -34,7 +34,7 @@ export function layoutNativeMath(tex, options = {}) {
   // TeX measures an ordinary math atom with the same TFM rules as a fraction
   // or script. Formula complexity must not select a different font/box model.
   if (!base || (options.mathVersion && !["normal", "bold"].includes(options.mathVersion))) return null;
-  const key = JSON.stringify([source, base, Boolean(options.displayMode), options.mathExtension, options.mathVersion, options.baselineSkipPt]);
+  const key = JSON.stringify([source, base, Boolean(options.displayMode), options.mathExtension, options.mathVersion, options.baselineSkipPt, options.markOffsets]);
   if (cache.has(key)) return cache.get(key);
   let result = null;
   try {
@@ -45,7 +45,11 @@ export function layoutNativeMath(tex, options = {}) {
         "\\operatornamewithlimits": "\\mathop{\\operatorname@{#1}}" } });
     result = list(ast, { base, style: options.displayMode ? 0 : 1, cramped: false,
       bold: options.mathVersion === "bold", baselineSkip: options.baselineSkipPt ?? nativeBaselineSkip(base),
-      mathExtension: options.mathExtension });
+      mathExtension: options.mathExtension, markOffsets: options.markOffsets && new Set(options.markOffsets) });
+    if (options.markOffsets) {
+      result.positions = result.items.filter(item => item.type === "position");
+      result.items = result.items.filter(item => item.type !== "position");
+    }
     result = { ...result, fontSizePt: base, measurementKind: "cm-tex-box" };
   } catch (error) {
     if (!(error instanceof UnsupportedMath) && !(error instanceof katex.ParseError)) throw error;
@@ -191,8 +195,23 @@ function build(node, ctx) {
   switch (node.type) {
     case "mathord": return glyph(node.text, ctx, true);
     case "textord": return glyph(node.text, ctx, false);
-    case "atom": return glyph(node.text, ctx, false, node.family);
+    case "atom": {
+      if (node.text !== "\\ddots") return glyph(node.text, ctx, false, node.family);
+      // fontmath.ltx: three raised text periods separated by math kerns;
+      // the first vbox also contains a 7pt kern above its period.
+      const dot = glyph(".", { ...ctx, style: 1, textFace: "CMR" }, false);
+      const mu = parameter(ctx, "QUAD") / 18;
+      const box = { ...empty(), atom: "inner", height: 14 + dot.height };
+      for (const [i, raise] of [7, 4, 1].entries()) append(box, dot, mu + i * (dot.width + 2 * mu), -raise);
+      box.width = 3 * dot.width + 6 * mu;
+      return box;
+    }
     case "ordgroup": {
+      // An empty group stands in for a zero-advance remembered picture.
+      // Carry its baseline through the same translations as the real glyphs.
+      if (!node.body.length && ctx.markOffsets?.has(node.loc?.start)) {
+        return { ...empty(), items: [{ type: "position", offset: node.loc.start, x: 0, y: 0 }] };
+      }
       const box = list(node.body, ctx);
       // An explicit {...} is an ordinary noad to its neighbors: PGF's
       // 8{,}000 suppresses the comma glue that a mathematical list needs.

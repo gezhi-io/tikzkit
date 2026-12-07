@@ -1,3 +1,6 @@
+import { lowerMeasuredArray } from "./markedArray.js";
+import { lowerMarkedTabular } from "./markedTabular.js";
+
 export const tikzLibrary = {
   "name": "tikzmark",
   "status": "partial",
@@ -17,33 +20,35 @@ const ARRAY_END = "\\end{array}";
 
 export function lowerTikzmarkMathOverlays(source) {
   const text = lowerInlineTabularTikzmarks(String(source || ""));
-  if (!text.includes("\\tikzmark{") || !text.includes(ARRAY_BEGIN)) return text;
+  if (!/\\tikzmark\s*\{/.test(text) || !text.includes(ARRAY_BEGIN)) return text;
 
   let serial = 0;
   let loweredAny = false;
   const loweredPreviews = text.replace(/\\begin\{preview\}([\s\S]*?)\\end\{preview\}/g, (match, body) => {
-    const lowered = lowerMarkedArrayMathBlock(body, ++serial);
+    serial++;
+    const lowered = lowerMeasuredArray(body) || lowerMarkedArrayMathBlock(body, serial);
     if (!lowered) return match;
     loweredAny = true;
     return lowered;
   });
   if (loweredAny) return loweredPreviews;
 
-  const lowered = lowerMarkedArrayMathBlock(text, ++serial);
+  const lowered = lowerMeasuredArray(text) || lowerMarkedArrayMathBlock(text, ++serial);
   return lowered || text;
 }
 
 // A common pre-tikzmark idiom places zero-size remembered-picture coordinates
-// inside a LaTex tabular, then draws an overlay brace between them. Lower the
-// small tabular subset into an ordinary TikZ matrix so its cell anchors share
-// the normal renderer coordinate registry.
+// inside a LaTeX tabular, then draws an overlay between them. Prefer the
+// measured text layout; keep the matrix approximation for unmeasurable cells
+// and preambles outside its supported subset.
 function lowerInlineTabularTikzmarks(source) {
   const text = String(source || "");
-  if (!text.includes("\\tikzmark{") || !text.includes("\\begin{tabular}")) return text;
+  if (!/\\tikzmark\s*\{/.test(text) || !text.includes("\\begin{tabular}")) return text;
 
   let serial = 0;
-  return text.replace(/\\begin\{preview\}([\s\S]*?)\\end\{preview\}/g, (match, body) => {
-    const lowered = lowerSingleMarkedTabular(body, ++serial);
+  return text.replace(/\\begin\{preview\}([\s\S]*?)\\end\{preview\}/g, (match, body, offset) => {
+    serial++;
+    const lowered = lowerMarkedTabular(body, text.slice(0, offset)) || lowerSingleMarkedTabular(body, serial);
     return lowered || match;
   });
 }

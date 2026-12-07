@@ -31,9 +31,11 @@ export function styleAttributes(style = {}, options = {}) {
     attrs.push(["stroke-miterlimit", style.miterLimit ?? 10]);
   }
   const cellPaint = style.pattern && stockPatternOpacity(style) !== undefined;
-  if (!cellPaint && Number.isFinite(style.opacity)) attrs.push(["opacity", style.opacity]);
-  if (!cellPaint && Number.isFinite(style.fillOpacity)) attrs.push(["fill-opacity", style.fillOpacity]);
-  const strokeAlpha = style.strokeOpacity ?? (cellPaint ? style.opacity : undefined);
+  // PGF paints a translucent fill, then a translucent stroke over it. SVG
+  // element opacity instead composites the two *after* drawing the outline.
+  const fillAlpha = style.fillOpacity ?? style.opacity;
+  if (!cellPaint && Number.isFinite(fillAlpha)) attrs.push(["fill-opacity", fillAlpha]);
+  const strokeAlpha = style.strokeOpacity ?? style.opacity;
   if (Number.isFinite(strokeAlpha)) attrs.push(["stroke-opacity", strokeAlpha]);
   if (style.fillRule) attrs.push(["fill-rule", style.fillRule]);
   if (style.filter) attrs.push(["filter", style.filter]);

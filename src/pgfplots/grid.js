@@ -2,7 +2,7 @@ import { parseDimension } from "../engine/math.js";
 import { axisNumber } from "./coordinates.js";
 import { formatAxisPoint, joinOptions } from "./format.js";
 import { isMiddleAxis } from "./geometry.js";
-import { createAxisTickModel, axisMinorTickValues, axisTickValues, shouldHideObscuredAxisTick } from "./ticks.js";
+import { createAxisTickModel, axisMinorTickValues2D, axisTickValues, shouldHideObscuredAxisTick } from "./ticks.js";
 
 export function createAxisGridModel(axisOptions = {}) {
   return {
@@ -30,10 +30,10 @@ export function renderAxisGrid(axisOptions = {}, addplots = [], ranges = {}, geo
   const yMajorGridTicks = visibleGridTicks(axisOptions, "y", yTicks, finalRanges, ticks.y.explicit);
   const xMinorTicks = hasExplicitAxisTickOption(axisOptions["x minor grid values"])
     ? axisTickValues(axisOptions["x minor grid values"], "x", addplots)
-    : axisMinorTickValues(axisOptions, "x", xTicks, finalRanges.xMin, finalRanges.xMax, addplots);
+    : axisMinorTickValues2D(axisOptions, "x", xTicks, finalRanges.xMin, finalRanges.xMax, addplots);
   const yMinorTicks = hasExplicitAxisTickOption(axisOptions["y minor grid values"])
     ? axisTickValues(axisOptions["y minor grid values"], "y", addplots)
-    : axisMinorTickValues(axisOptions, "y", yTicks, finalRanges.yMin, finalRanges.yMax, addplots);
+    : axisMinorTickValues2D(axisOptions, "y", yTicks, finalRanges.yMin, finalRanges.yMax, addplots);
   const padding = parseAxisSchoolBookPadding(axisOptions);
   const style = joinOptions([
     "axis grid",

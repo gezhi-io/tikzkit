@@ -776,14 +776,60 @@ test("renders circuitikz NMOS and PMOS nodes with G D S anchors", () => {
   assert.equal(mosfets[1].shapeData.mosfetKind, "pmos");
   assert.equal(mosfets[2].shapeData.mosfetArrows, false);
   assert.equal(mosfets[2].shapeData.mosfetNoCircle, true);
-  assert.deepEqual(result.ir.coordinates["n.G"], { x: -0.7, y: 0 });
-  assert.deepEqual(result.ir.coordinates["n.D"], { x: 0, y: 0.55 });
-  assert.deepEqual(result.ir.coordinates["n.S"], { x: 0, y: -0.55 });
-  assert.deepEqual(result.ir.coordinates["p.D"], { x: 2, y: -0.55 });
-  assert.deepEqual(result.ir.coordinates["p.S"], { x: 2, y: 0.55 });
-  assert.match(result.svg, /tikz-node-circuitikzMosfet/);
-  assert.match(result.svg, /tikz-node-circuitikzMosfet-gate-circle/);
-  assert.equal((result.svg.match(/tikz-node-circuitikzMosfet-gate-circle/g) || []).length, 1);
+  const terminals = [[-.98, 0], [0, .77], [0, -.77], [1.02, 0], [2, -.77], [2, .77]];
+  const paths = result.ir.items.filter(item => item.type === "path");
+  for (const [i, key] of ["n.G", "n.D", "n.S", "p.G", "p.D", "p.S"].entries()) {
+    const [x, y] = terminals[i];
+    assert.deepEqual(result.ir.coordinates[key], { x, y });
+    assert.deepEqual(paths[i].commands[0], { type: "moveTo", x, y });
+  }
+  const circles = result.svg.match(/<circle class="tikz-node-circuitikzMosfet-gate-circle"[^>]*>/g);
+  assert.equal(circles.length, 1);
+  assert.match(circles[0], /cx="-66.36" cy="0" r="5.6"/);
+  assert.match(circles[0], /fill="white"/);
+
+  // pgfcircshapes' currarrow is stroked as well as filled. The PMOS
+  // reverses the arrow *and* uses .4 instead of .6 along its source lead.
+  const arrows = result.svg.match(/<path class="tikz-node-circuitikzMosfet-arrow"[^>]*>/g);
+  assert.equal(arrows.length, 2);
+  assert.match(arrows[0], /L -15.554 26.95 /);
+  assert.match(arrows[1], /L -33.054 -26.95 /);
+  for (const arrow of arrows) assert.match(arrow, /stroke="black" fill="black"/);
+  const lead = result.svg.match(/<path d="M 0 (-[\d.]+) L 0 -26\.95[^"]*"[^>]*stroke-width="([\d.]+)"/);
+  const plate = result.svg.match(/<path d="M -49 -38\.5[^"]*"[^>]*stroke-width="([\d.]+)"/);
+  expectClose(-Number(lead[1]), 77 + Number(lead[2]) / 2, 1e-6);
+  expectClose(Number(plate[1]), 2 * Number(lead[2]));
+});
+
+test("circuitikz MOS class scale changes terminals but not the PMOS dot or current arrow size", () => {
+  const { ir, svg, diagnostics } = tikzToSvg(String.raw`
+\begin{tikzpicture}
+  \ctikzset{bipoles/length=2cm, nodes width=.06, current arrow scale=20, transistors/scale=1.5}
+  \node[pmos,arrowmos,anchor=G] (p) at (1,2) {};
+  \node[pmos,arrowmos,emptycircle,circuitikz/transistors/scale=.5] (q) at (4,0) {};
+\end{tikzpicture}`);
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(ir.coordinates["p.gate"], { x: 1, y: 2 });
+  assert.deepEqual(ir.coordinates["p.source"], { x: 3.1, y: 3.65 });
+  assert.deepEqual(ir.coordinates["q.drain"], { x: 4, y: -.55 });
+  const circles = svg.match(/<circle class="tikz-node-circuitikzMosfet-gate-circle"[^>]*>/g);
+  assert.equal(circles.length, 2);
+  for (const circle of circles) assert.match(circle, /r="12"/);
+  assert.match(circles[0], /fill="black"/);
+  assert.match(circles[1], /fill="white"/);
+  const arrows = [...svg.matchAll(/tikz-node-circuitikzMosfet-arrow" d="M ([\d.-]+) [\d.-]+ L [\d.-]+ [\d.-]+ L ([\d.-]+)/g)];
+  assert.equal(arrows.length, 2);
+  for (const [, tail, tip] of arrows) expectClose(Number(tail) - Number(tip), 17);
+});
+
+test("circuitikz MOS fixture matches the native standalone page dimensions", () => {
+  const source = readFileSync(new URL("./fixtures/examples/circuitikz/mosfet-nodes.tex", import.meta.url), "utf8");
+  const { svg, diagnostics } = tikzToSvg(source);
+  assert.deepEqual(diagnostics, []);
+  const [, width, height] = svg.match(/width="([\d.]+)pt" height="([\d.]+)pt"/);
+  // ref-04/tikztosvg-svg/circuitikz-mosfet-nodes.svg in the 2026-12-03 survey.
+  expectClose(Number(width), 138.143, .02);
+  expectClose(Number(height), 111.817, .02);
 });
 
 test("matches graphicx resizebox dimensions around a single TikZ picture", () => {

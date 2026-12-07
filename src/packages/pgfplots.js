@@ -310,3 +310,7 @@ texPackage.features.push("Ordered legacy and modern exterior title styles on pla
 texPackage.registryImplementedByLatest += ";src/pgfplots/axisTitleStyles.js:resolveAxisTitleStyle";
 texPackage.localSourceReviewedLatest += "; pgfplots.code.tex:2503-2520,2713-2734,2764-2837,2874-2970,4415-4441 (ordered title styles, starred line keys and compat/labels)";
 texPackage.registryNoteSuffixLatest += " Before compat 1.8, unstarred upper axes install fixed title offsets (15pt above, 33pt right); starred setters preserve the existing title style. See docs/qa/2026-12-03-pgfplots-legacy-axis-titles.md.";
+
+texPackage.registryImplementedByLatest += ";src/pgfplots/rangeResolver.js;src/pgfplots/tickTitleOffsets.js;src/pgfplots/logAxis.js";
+texPackage.localSourceReviewedLatest += "; pgfplotsticks.code.tex and pgfplotscoordprocessing.code.tex (linear limits, formatted tick nodes and logarithmic subdivisions)";
+texPackage.registryNoteSuffixLatest += " Small explicit bounds retain survey precision. Boxed titles clear measured scientific and logarithmic tick labels; log minor grid positions include the major tick underneath. See docs/qa/2026-12-08-high-difference-eight.md.";

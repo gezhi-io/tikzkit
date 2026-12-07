@@ -119,6 +119,13 @@ export function splitMathMatrixTopLevel(body, mode) {
         continue;
       }
     }
+    // A control symbol such as \& or \{ is a single TeX token, not
+    // alignment syntax. Preserve it in the other (row/column) split pass.
+    if (char === "\\" && index + 1 < body.length) {
+      current += body.slice(index, index + 2);
+      index += 2;
+      continue;
+    }
     current += char;
     index += 1;
   }
