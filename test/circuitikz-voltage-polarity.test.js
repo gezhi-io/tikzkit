@@ -16,19 +16,19 @@ test("uses RP polarity signs instead of voltage arrows for American circuitikz b
   const { ir, diagnostics } = interpretTikz(parseTikz(source).ast);
   const voltageArrows = ir.items.filter((item) => item.subtype === "circuitikz-voltage-arrow");
   const symbols = ir.items.filter((item) => item.type === "textNode");
-  const resistorPlus = symbols.find((item) => item.text === "+" && item.y < 0);
-  const resistorMinus = symbols.find((item) => item.text === "-" && item.y < 0);
-  const sourcePlus = symbols.find((item) => item.text === "+" && item.y > 1.5);
-  const sourceMinus = symbols.find((item) => item.text === "-" && item.y > 1.5);
-  const sourceValue = symbols.find((item) => item.text === "$5 V$");
+  const resistorPlus = symbols.find((item) => item.text === "$+$" && item.y < 0);
+  const resistorMinus = symbols.find((item) => item.text === "$\\vphantom{+}-$" && item.y < 0);
+  const sourcePlus = symbols.find((item) => item.text === "$+$" && item.y > 1.5);
+  const sourceMinus = symbols.find((item) => item.text === "$\\vphantom{+}-$" && item.y > 1.5);
+  const sourceValue = symbols.find((item) => item.text === "$5\\,\\mathrm{V}$");
 
   assert.deepEqual(diagnostics, []);
   assert.equal(voltageArrows.length, 0, "American voltage notation uses +/- signs, not arrows");
   assert.ok(resistorPlus?.x < 1.5, `expected backward RP plus on the resistor start side, got x=${resistorPlus?.x}`);
   assert.ok(resistorMinus?.x > 1.5, `expected backward RP minus on the resistor target side, got x=${resistorMinus?.x}`);
   assert.ok(sourcePlus?.x < sourceMinus?.x, "expected the source polarity signs inside the circle");
-  assert.equal(sourcePlus?.rotation, 90, "expected the default American source plus sign to use the native vertical rotation");
-  assert.equal(sourceMinus?.rotation, 90, "expected the default American source minus sign to use the native vertical rotation");
+  assert.equal(sourcePlus?.rotation, 270, "the leftward component's rotated PGF text baseline points down");
+  assert.equal(sourceMinus?.rotation, 270);
   assert.ok(sourceValue?.y > 1 && sourceValue?.y < 1.5, "expected the source value below the horizontal source");
 });
 
@@ -47,13 +47,13 @@ test("honors circuitikz American source sign rotation modes", () => {
 
   const { ir, diagnostics } = interpretTikz(parseTikz(source).ast);
   const rotationsAt = (y, predicate = () => true) => ir.items
-    .filter((item) => item.type === "textNode" && /^[+-]$/.test(item.text) && Math.abs(item.y - y) < 0.25 && predicate(item))
+    .filter((item) => item.type === "textNode" && ["$+$", "$\\vphantom{+}-$"].includes(item.text) && Math.abs(item.y - y) < 0.25 && predicate(item))
     .map((item) => Number(item.rotation) || 0);
 
   assert.deepEqual(diagnostics, []);
   assert.deepEqual(rotationsAt(0), [90, 90], "default keeps traditional vertical signs");
   assert.deepEqual(rotationsAt(-1), [0, 0], "auto keeps horizontal-path signs readable");
-  assert.deepEqual(rotationsAt(-3), [90, 90], "straight follows the vertical path transform");
+  assert.deepEqual(rotationsAt(-3), [0, 0], "straight cancels the vertical path rotation");
   assert.deepEqual(rotationsAt(-2, (item) => item.x > 1), [30, 30], "numeric rotation is passed through");
 });
 

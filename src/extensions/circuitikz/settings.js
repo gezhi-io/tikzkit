@@ -17,9 +17,12 @@ const keys = new Set(["bipoles/length", "bipoles/thickness", "bipoles/border mar
   "monopoles/ground/connectionthickness", "monopoles/ground/thickness", "monopoles/rground/thickness", "monopoles/tground/thickness",
   "nodes width", "open poles fill", "poles/open fill opacity", "poles/full fill opacity", "color",
   "transistors/scale", "transistors/thickness", "tripoles/thickness", "tripoles/mos style",
-  "sources/scale", "current arrow scale", "current/distance", "voltage/shift", "voltage/bump a",
+  "sources/scale", "csources/scale", "current arrow scale", "current/distance", "voltage/shift", "voltage/bump a",
+  "voltage/american label distance", "voltage/american plus", "voltage/american minus", "voltage/american font",
+  "voltage/distance from line", "voltage/distance from node", "voltage dir",
   "voltage/european label distance", "voltage/straight label distance", "voltage shift sources adjust"]);
-const sourceKey = /^bipoles\/(?:vsource|dcvsource|vsourcesin|vsourcesquare|vsourcetri)\/(?:width|height|voltage\/(?:bump a|additional shift|european label distance|straight label distance))$/;
+const sourceKey = /^bipoles\/(?:dcvsource|vsourcesquare|vsourcetri|c?vsourcesin|c?vsource(?:am|AM)?|ecsource|cvsourceC)\/(?:width|height|voltage\/(?:bump a|additional shift|(?:american|european|straight) label distance))$/;
+const passiveVoltageKey = /^bipoles\/(?:resistor|generic|capacitor)\/voltage\/(?:additional shift|american label distance|distance from node)$/;
 const potentiometerKey = /^bipoles\/(?:generic )?potentiometer\/(?:width|height|height 2|wiper pos)$/;
 const diagonalResistorKey = /^bipoles\/(?:vresistor|tgeneric|resistivesens|thermistor)\/(?:width|height)$/;
 const antennaKey = /^monopoles\/(?:antenna|bareantenna|[rt]xantenna)\/(?:width|label\/[xy]anchor)$/;
@@ -42,7 +45,7 @@ export function withCircuitikzKeys(state, options) {
     let key = raw.replace(/^(?:\/tikz\/)?circuitikz\//, "");
     let stored = value;
     if (key === "color" && (stored === true || stored === "")) continue;
-    if (key.endsWith("/.initial") && sourceKey.test(key.slice(0, -9))) key = key.slice(0, -9);
+    if (key.endsWith("/.initial") && (sourceKey.test(key.slice(0, -9)) || passiveVoltageKey.test(key.slice(0, -9)))) key = key.slice(0, -9);
     if (key === "capacitors/width") key = "bipoles/capacitor/width";
     if (key === "capacitors/height") key = "bipoles/capacitor/height";
     // pgfcircbipoles.tex sets each family register at the point the class
@@ -75,7 +78,7 @@ export function withCircuitikzKeys(state, options) {
                (key === "voltage" && ["straight", "european", "curved"].includes(value))) {
       stored = key === "straight voltages" || value === "straight" ? "straight" : "european";
       key = "voltage/generator label mode";
-    } else if (!keys.has(key) && !sourceKey.test(key) && !potentiometerKey.test(key) && !diagonalResistorKey.test(key) && !antennaKey.test(key) && !mosfetKey.test(key)) continue;
+    } else if (!keys.has(key) && !sourceKey.test(key) && !passiveVoltageKey.test(key) && !potentiometerKey.test(key) && !diagonalResistorKey.test(key) && !antennaKey.test(key) && !mosfetKey.test(key)) continue;
     if (result === state) result = { ...state };
     result[key] = stored;
   }

@@ -218,3 +218,7 @@ texPackage.registryNoteSuffixLatest += " Plain NMOS and PMOS nodes share source-
 texPackage.registryImplementedByLatest += ";src/extensions/circuitikz/currentAnnotation.js";
 texPackage.localSourceReviewedLatest += "; pgfcirccurrent.tex, pgfcircpath.tex, pgfcircshapes.tex and pgfcirc.defines.tex (external current position, direction, text anchor, pen and reference length)";
 texPackage.registryNoteSuffixLatest += " External current arrows interpolate along the selected lead; shorts use the whole branch. The label stays when current symbols are disabled. See docs/qa/2026-12-10-current-annotations.md.";
+
+texPackage.registryImplementedByLatest += ";src/extensions/circuitikz/sourceVoltage.js;src/extensions/circuitikz/passiveVoltage.js;src/extensions/circuitikz/quantities.js";
+texPackage.localSourceReviewedLatest += "; pgfcircvoltage.tex, pgfcircpath.tex, pgfcircbipoles.tex, pgfcirc.defines.tex, pgfcirclabel.tex, latex.ltx and siunitx.sty (voltage anchors, math sign boxes, label pen and quantity spacing)";
+texPackage.registryNoteSuffixLatest += " American source and fixed R/C voltage annotations use native polarity, box dimensions and anchors. See docs/qa/2026-12-10-american-voltage.md for tested modes and limits.";

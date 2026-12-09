@@ -6250,8 +6250,8 @@ test("renders circuitikz siunitx and RP voltage arrows used by case 863", () => 
   const currentArrow = ir.items.find((item) => item.subtype === "circuitikz-current-arrow");
 
   assert.deepEqual(diagnostics, []);
-  assert.ok(labelText.includes("2 Ω"), "expected siunitx resistor label");
-  assert.equal(labelText.filter((text) => text === "84 V").length, 2);
+  assert.ok(labelText.includes("$2\\,\\Omega$"), "expected siunitx resistor label");
+  assert.equal(labelText.filter((text) => text === "$84\\,\\mathrm{V}$").length, 2);
   assert.ok(labelText.every((text) => !String(text).includes("<")), "expected unit angle syntax to be normalized");
   assert.ok(!labelText.includes("+"));
   assert.ok(!labelText.includes("-"));
@@ -6276,8 +6276,8 @@ test("renders american circuitikz voltage-source polarity inside the source circ
 
   const { ir, diagnostics } = interpretTikz(parseTikz(source).ast);
   const symbols = ir.items.filter((item) => item.type === "textNode");
-  const plus = symbols.find((item) => item.text === "+");
-  const minus = symbols.find((item) => item.text === "-");
+  const plus = symbols.find((item) => item.text === "$+$");
+  const minus = symbols.find((item) => item.text === "$\\vphantom{+}-$");
   const sourceLine = ir.items.find((item) => item.subtype === "circuitikz-voltage-source-line");
 
   assert.deepEqual(diagnostics, []);

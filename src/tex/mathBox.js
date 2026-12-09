@@ -223,6 +223,21 @@ function build(node, ctx) {
       if (!node.semisimple) box.atom = "ord";
       return box;
     }
+    case "phantom":
+    case "vphantom": {
+      // latex.ltx's finph@nt copies dimensions into an empty box. In math
+      // mode mathpalette retains the size/style but typesets a fresh list.
+      const inner = { ...ctx, cramped: false };
+      const box = Array.isArray(node.body) ? list(node.body, inner) : build(node.body, inner);
+      return { ...empty(), width: node.type === "vphantom" ? 0 : box.width,
+        height: box.height, depth: box.depth };
+    }
+    case "smash": {
+      // KaTeX also expands hphantom into a smashed phantom.
+      const box = build(node.body, { ...ctx, cramped: false });
+      return { ...empty(), width: box.width, items: box.items,
+        height: node.smashHeight ? 0 : box.height, depth: node.smashDepth ? 0 : box.depth };
+    }
     case "color": return list(node.body, { ...ctx, color: node.color });
     case "mclass": return { ...list(node.body, ctx), atom: node.mclass.slice(1), character: false };
     case "font":

@@ -52,10 +52,14 @@ test("voltage shift and class scale move the anchors independently of arrow size
   near(shafts[1].commands[0].y, 2 + (1.3 + .5 * .6) * border);
   near(dist(heads[1].commands[2], heads[1].commands[0]), 1.7 * 1.4 / 10);
   const boxes = all.filter(i => i.type === "bbox" && i.subtype === "node-layout");
-  const halfDefaultPen = .2 * 2.54 / 72.27;
+  // MacTeX's Vvoltage.south and Wvoltage.south are Vlab. Their paint
+  // boxes start one outer sep higher: half the incoming wire pen.
+  const nativeSouthPt = [19.69402, 80.04118], outerSepPt = [.4, .2];
   for (let i = 0; i < 2; i++) {
     const bottom = Math.min(...boxes[i].commands.filter(p => "y" in p).map(p => p.y));
-    near(bottom - halfDefaultPen, shafts[i].commands[0].y + (1.7 - 1.2) * radius);
+    const south = bottom - outerSepPt[i] * 2.54 / 72.27;
+    near(south, shafts[i].commands[0].y + (1.7 - 1.2) * radius);
+    assert.ok(Math.abs(south * 72.27 / 2.54 - nativeSouthPt[i]) < .005);
   }
 });
 

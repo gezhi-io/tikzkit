@@ -20,7 +20,9 @@ import { isRoundNode, roundNodeSize } from "../tikz/roundNodeGeometry.js";
 import { nodeBoxDimensions } from "../tikz/nodeDimensions.js";
 import { doubleStrokeOptions } from "../tikz/doubleStroke.js";
 import { currarrowHead, generatorSettings, generatorVoltage } from "../extensions/circuitikz/sourceVoltage.js";
+import { passiveVoltageLayout } from "../extensions/circuitikz/passiveVoltage.js";
 import { currentAnnotation } from "../extensions/circuitikz/currentAnnotation.js";
+import { circuitikzFormatSiunitxLabel } from "../extensions/circuitikz/quantities.js";
 import { circleToPath, cubicPointAt, cubicTangentAt, ellipseToPath, flattenPath, pathIntersectionDetails, pathLength, pointAtLength } from "./geometry.js";
 import { resolveCalcExpression, resolveCalcOffsetExpression } from "../tikz/libraries/calc.js";
 import { automataPlacement, automataStyles, replayAutomataNodeParameters } from "../tikz/libraries/automata.js";
@@ -3009,8 +3011,10 @@ function appendCircuitikzToSegment({ commands, shapes, nodes, from, to, fromRef,
   const spec = circuitikzBipoleSpec(options, env);
   if (!spec || !from || !to) return null;
   const keys = withCircuitikzKeys(env.circuitikz, localToOptions);
-  const generator = spec.kind === "voltageSource" && !circuitikzUsesAmericanVoltageSource(env)
-    ? generatorSettings(spec.sourceKind, keys, env.variables, nodeCanvasScale(options, env)) : null;
+  const american = circuitikzUsesAmericanVoltageSource(env);
+  const generator = spec.kind === "voltageSource" || (american && spec.kind === "controlledVoltageSource")
+    ? generatorSettings(spec.sourceKind, keys, env.variables, nodeCanvasScale(options, env),
+      { american, controlled: spec.kind === "controlledVoltageSource", sourceStyle: spec.sourceStyle }) : null;
   const geometry = circuitikzSegmentGeometry(from, to);
   if (!geometry) return null;
 
@@ -3104,7 +3108,7 @@ function appendCircuitikzToSegment({ commands, shapes, nodes, from, to, fromRef,
         ? circuitikzWaveformSourceSettings("voltage", spec.sourceKind, options, env, spec.componentFill) : spec;
     const split = splitWire(generator?.bodyLength ?? circuitikzBodyLength(spec.kind === "controlledVoltageSource" ? "controlledSource" : "voltageSource", geometry.length, env, waveformSettings));
     shapes.push(...circuitikzVoltageSourceItems(from, to, geometry, spec, pathStyle, env, waveformSettings));
-    appendCircuitikzVoltageSourceSymbolNodes(nodes, spec, geometry, env);
+    appendCircuitikzVoltageSourceSymbolNodes(nodes, spec, geometry, env, { keys, options, localToOptions, generator, pathStyle });
     if (split.postLead) shapes.push(split.postLead);
   } else if (spec.kind === "isource" || spec.kind === "controlledCurrentSource") {
     const waveformSettings = spec.kind === "isource" && spec.sourceKind === "sinusoidal"
@@ -3122,11 +3126,12 @@ function appendCircuitikzToSegment({ commands, shapes, nodes, from, to, fromRef,
   for (const terminal of circuitikzTerminals(options, from, to)) {
     shapes.push(circuitikzTerminalItem(terminal, pathStyle, env, keys, options));
   }
-  appendCircuitikzComponentLabel(nodes, spec, geometry, options, env, passiveBody, keys, pathStyle);
+  const labelBody = spec.kind === "controlledVoltageSource" ? generator : passiveBody;
+  appendCircuitikzComponentLabel(nodes, spec, geometry, options, env, labelBody, keys, pathStyle);
   appendCircuitikzAnnotationLabel(nodes, spec, geometry, options, env);
   appendCircuitikzCurrentLabel(nodes, shapes, spec, from, to, geometry, options, pathStyle, env, contacts, keys);
   appendCircuitikzFlowLabel(nodes, shapes, spec, from, to, geometry, options, pathStyle, env, passiveBody?.bodyLength);
-  appendCircuitikzVoltageLabel(nodes, shapes, spec, from, to, geometry, options, pathStyle, env, generator);
+  appendCircuitikzVoltageLabel(nodes, shapes, spec, from, to, geometry, options, pathStyle, env, generator, keys, passiveBody);
 
   return { from: wire.from, to: wire.to, drawnTo: wire.to };
 }
@@ -3538,43 +3543,10 @@ function circuitikzComponentFill(options = {}) {
   return normalizeColor(String(raw));
 }
 
-const CIRCUITIKZ_UNIT_SYMBOLS = {
-  ohm: "Ω",
-  volt: "V",
-  ampere: "A",
-  amp: "A",
-  farad: "F",
-  henry: "H",
-  siemens: "S",
-  watt: "W",
-  second: "s",
-  hertz: "Hz"
-};
-
 function circuitikzTextLabel(value, env = {}) {
   const text = circuitikzLabelValue(value);
   if (!text) return "";
-  return circuitikzFormatSiunitxLabel(text, env);
-}
-
-function circuitikzFormatSiunitxLabel(text, env = {}) {
-  const raw = String(text || "").trim();
-  if (!raw) return "";
-  if (!env.circuitikz?.siunitx && !/<\\[A-Za-z]+>/.test(raw) && !/\\SI\b|\\(?:ohm|volt|ampere|farad|henry|siemens|watt)\b/.test(raw)) {
-    return raw;
-  }
-  return raw
-    .replace(/\\SI\{([^{}]+)\}\{\\([A-Za-z]+)\}/g, (_match, value, unit) => `${value.trim()} ${circuitikzUnitSymbol(unit)}`)
-    .replace(/([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)\s*<\\([A-Za-z]+)>/g, (_match, value, unit) => {
-      return `${value.trim()} ${circuitikzUnitSymbol(unit)}`;
-    })
-    .replace(/\\([A-Za-z]+)\b/g, (match, unit) => CIRCUITIKZ_UNIT_SYMBOLS[unit] || match)
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function circuitikzUnitSymbol(unit) {
-  return CIRCUITIKZ_UNIT_SYMBOLS[String(unit || "").trim()] || String(unit || "").trim();
+  return circuitikzFormatSiunitxLabel(text, env.circuitikz?.siunitx);
 }
 
 function circuitikzSegmentGeometry(from, to) {
@@ -4003,33 +3975,15 @@ function circuitikzSourceSymbolRotation(geometry, env = {}, sourceClass = "sourc
   return Number.isFinite(parsed) ? roundNumber(parsed) : 90;
 }
 
-function circuitikzSourceSignRotation(geometry, env = {}) {
-  let raw = null;
-  for (const source of [env.pictureOptions || {}, env.circuitikz || {}]) {
-    for (const key of [
-      "circuitikz/sources/symbol/sign rotation",
-      "sources/symbol/sign rotation"
-    ]) {
-      const value = source[key];
-      if (value === undefined || value === null || value === true || value === "") continue;
-      raw = String(value).trim();
-      break;
-    }
-    if (raw != null) break;
-  }
-
-  // pgfcircbipoles.tex keeps the traditional American-source signs vertical
-  // by default. The auto and straight modes use the current path transform.
-  const mode = String(raw || "default").trim().toLowerCase();
-  if (mode === "default") return 90;
-  const pathRotation = roundNumber((-Math.atan2(geometry.u.y, geometry.u.x) * 180) / Math.PI);
-  if (mode === "auto") {
-    const absolute = Math.abs(pathRotation);
-    return absolute < 46 || absolute > 134 ? 0 : 90;
-  }
-  if (mode === "straight") return pathRotation;
-  const parsed = evaluateMath(raw, env.variables || {});
-  return Number.isFinite(parsed) ? roundNumber(parsed) : 90;
+function circuitikzSourceSignRotation(geometry, mode, inverted, mirrored, env) {
+  const x = inverted ? -geometry.u.x : geometry.u.x, y = inverted ? -geometry.u.y : geometry.u.y;
+  const angle = Math.atan2(y, x) * 180 / Math.PI;
+  // pgfcircbipoles measures the transformed x axis. The selected rotation
+  // then acts *inside* the component's frame, not in page coordinates.
+  const local = mode === "straight" ? -angle : mode === "default" ? 90
+    : mode === "auto" ? (Math.abs(angle) < 46 || Math.abs(angle) > 134 ? 0 : 90)
+    : evaluateMath(mode, env.variables);
+  return roundNumber(angle + (inverted === mirrored ? 1 : -1) * (Number.isFinite(local) ? local : 90));
 }
 
 function circuitikzWaveformBasis(geometry, rotation) {
@@ -5211,7 +5165,7 @@ function circuitikzCurrentSourceItems(from, to, geometry, spec = {}, pathStyle =
 function circuitikzVoltageSourceItems(from, to, geometry, spec, pathStyle = {}, env = {}, waveformSettings = null) {
   const scale = circuitikzLengthScale(env);
   if (spec.kind === "controlledVoltageSource") {
-    const halfExtent = 0.49 * scale * circuitikzControlledSourceScale(env);
+    const halfExtent = waveformSettings?.halfAlong ?? 0.49 * scale * circuitikzControlledSourceScale(env);
     const style = { ...circuitikzComponentStyle(pathStyle, spec.componentFill), lineJoin: "miter" };
     const sinusoidal = spec.sourceKind === "sinusoidal";
     const empty = spec.sourceStyle === "empty";
@@ -5228,7 +5182,7 @@ function circuitikzVoltageSourceItems(from, to, geometry, spec, pathStyle = {}, 
       sourceKind: spec.sourceKind,
       shape: "diamond",
       style,
-      commands: circuitikzDiamondPath(geometry, halfExtent)
+      commands: circuitikzDiamondPath(geometry, halfExtent, waveformSettings?.halfNormal)
     }];
     if (sinusoidal) {
       items.push(circuitikzSinusoidalSourceWaveItem(geometry, halfExtent, style, env, "csources", "controlled"));
@@ -5493,29 +5447,40 @@ function circuitikzUsesAmericanCurrentSource(env = {}) {
   return false;
 }
 
-function appendCircuitikzVoltageSourceSymbolNodes(nodes, spec, geometry, env = {}) {
+function appendCircuitikzVoltageSourceSymbolNodes(nodes, spec, geometry, env, { keys, options, localToOptions, generator, pathStyle }) {
   const controlled = spec.kind === "controlledVoltageSource";
   if ((spec.sourceKind !== "plain" && !controlled) || (controlled ? spec.sourceStyle !== "american" : !circuitikzUsesAmericanVoltageSource(env))) return;
-  const sourceScale = controlled ? circuitikzControlledSourceScale(env) : 1;
-  const signOffset = 0.18 * circuitikzLengthScale(env) * sourceScale;
-  const backward = String(spec.voltageKey || "").includes("<");
-  const plusDirection = backward ? geometry.u : { x: -geometry.u.x, y: -geometry.u.y };
-  const plusPoint = pointAlong(geometry.mid, plusDirection, signOffset);
-  const minusPoint = pointAlong(geometry.mid, plusDirection, -signOffset);
-  const signOptions = {
-    "inner sep": "0pt",
-    anchor: "center",
-    rotate: circuitikzSourceSignRotation(geometry, env)
-  };
-  addCircuitikzTextNode(nodes, plusPoint, "+", signOptions);
-  addCircuitikzTextNode(nodes, minusPoint, "-", signOptions);
+  const setting = key => localToOptions?.["circuitikz/" + key] ?? localToOptions?.[key] ?? keys[key]
+    ?? options["circuitikz/" + key] ?? options[key];
+  const mode = String(setting("sources/symbol/sign rotation") ?? "default").trim();
+  const inverted = tikzBoolean(options.inverted ?? options.invert), mirrored = tikzBoolean(options.mirrored ?? options.mirror);
+  const rotation = circuitikzSourceSignRotation(geometry, mode, inverted, mirrored, env);
+  const scale = nodeCanvasScale(options, env);
+  const signOptions = { anchor: "center", "inner sep": "0pt", rotate: rotation, scale: scale / canvasLengthScale(env),
+    font: "", "node font": options["node font"], text: pathStyle.stroke };
+  // Both shapes call vsources@draw@signs, which reads vsourceam/margin
+  // even in a controlled source. Default top/bottom alignment consumes half
+  // the total box; auto/fixed explicitly subtract half TeX height only.
+  const { halfNormal } = generator || generatorSettings(spec.sourceKind, keys, env.variables, scale,
+    { american: true, controlled, sourceStyle: spec.sourceStyle });
+  const font = resolvedTextFontSpec("$+$", signOptions, env);
+  const box = estimateFormulaBox("+", { scale: font.sizePt / 10, mathVersion: font.mathVersion });
+  const margin = evaluateMath(String(setting("bipoles/vsourceam/margin") ?? .7), env.variables);
+  const distance = halfNormal * (Number.isFinite(margin) ? margin : .7)
+    - scale * (box.height + (mode === "default" ? box.depth : 0)) / 2;
+  const convention = setting("voltage dir");
+  const old = convention != null ? ["RP", "old"].includes(convention)
+    : circuitikzUsesRPVoltages(env) || !!keys.packageOptions?.oldvoltagedirection;
+  const offset = old !== inverted ? distance : -distance;
+  addCircuitikzTextNode(nodes, pointAlong(geometry.mid, geometry.u, offset), "$+$", signOptions);
+  addCircuitikzTextNode(nodes, pointAlong(geometry.mid, geometry.u, -offset), "$\\vphantom{+}-$", signOptions);
 }
 
-function circuitikzDiamondPath(geometry, halfExtent) {
+function circuitikzDiamondPath(geometry, halfExtent, halfHeight = halfExtent) {
   const left = pointAlong(geometry.mid, geometry.u, -halfExtent);
-  const top = pointAlong(geometry.mid, geometry.n, halfExtent);
+  const top = pointAlong(geometry.mid, geometry.n, halfHeight);
   const right = pointAlong(geometry.mid, geometry.u, halfExtent);
-  const bottom = pointAlong(geometry.mid, geometry.n, -halfExtent);
+  const bottom = pointAlong(geometry.mid, geometry.n, -halfHeight);
   return [
     { type: "moveTo", x: left.x, y: left.y },
     { type: "lineTo", x: top.x, y: top.y },
@@ -6011,7 +5976,7 @@ function monopoleTextPoint(origin, frame, text, options, env) {
   return monopolePagePoint(origin, frame, { x: box.width / 2, y: (box.height - box.depth) / 2 });
 }
 
-function measuredPassiveLabel(label, side, halfNormal, geometry, keys, env, pathStyle) {
+function measuredComponentLabel(label, side, halfNormal, geometry, keys, env, pathStyle) {
   const normalized = normalizeTikzText(label, env);
   if (normalized.lines?.length !== 1) return null;
   const font = resolvedTextFontSpec(label, {}, env);
@@ -6040,15 +6005,19 @@ function measuredPassiveLabel(label, side, halfNormal, geometry, keys, env, path
   });
 }
 
-function appendCircuitikzComponentLabel(nodes, spec, geometry, options = {}, env = {}, passiveBody, keys, pathStyle = {}) {
+function appendCircuitikzComponentLabel(nodes, spec, geometry, options = {}, env = {}, body, keys, pathStyle = {}) {
   const explicit = circuitikzComponentLabelSpec(options, env);
   const activeSource = ["voltageSource", "controlledVoltageSource", "isource", "controlledCurrentSource"].includes(spec.kind);
   const label = explicit?.label || (!activeSource ? circuitikzTextLabel(spec.label, env) : "");
   if (!label) return;
   const side = explicit?.side || 1;
-  if (passiveBody && nodeCanvasScale(options, env) === 1 && !tikzBoolean(options["transform shape"])) {
-    const halfNormal = side < 0 ? passiveBody.halfNormalBelow ?? passiveBody.halfNormal : passiveBody.halfNormal;
-    const placement = measuredPassiveLabel(label, side, halfNormal, geometry, keys, env, pathStyle);
+  const controlled = spec.kind === "controlledVoltageSource" || spec.kind === "controlledCurrentSource";
+  // Ordinary l= uses the same saved shape border and measured label node
+  // on a diamond as on an R/C. Source v= and i= annotations are separate.
+  const halfNormal = (side < 0 ? body?.halfNormalBelow : undefined) ?? body?.halfNormal ??
+    (controlled ? 0.49 * circuitikzLengthScale(env) * circuitikzControlledSourceScale(env) : undefined);
+  if (halfNormal !== undefined && nodeCanvasScale(options, env) === 1 && !tikzBoolean(options["transform shape"])) {
+    const placement = measuredComponentLabel(label, side, halfNormal, geometry, keys, env, pathStyle);
     if (placement) {
       addCircuitikzTextNode(nodes, placement.point, label, placement.options);
       return;
@@ -6056,7 +6025,7 @@ function appendCircuitikzComponentLabel(nodes, spec, geometry, options = {}, env
   }
   const normal = side > 0 ? geometry.n : { x: -geometry.n.x, y: -geometry.n.y };
   const labelGeometry = { ...geometry, n: normal };
-  if (spec.kind === "controlledVoltageSource" || spec.kind === "controlledCurrentSource") {
+  if (controlled) {
     const { point, anchor } = circuitikzControlledSourceLabelPlacement(labelGeometry, env);
     addCircuitikzTextNode(nodes, point, label, { anchor });
     return;
@@ -6302,23 +6271,27 @@ function circuitikzFlowSpec(options = {}, env = {}) {
   return null;
 }
 
-function appendCircuitikzVoltageLabel(nodes, shapes, spec, from, to, geometry, options = {}, pathStyle = {}, env = {}, generator = null) {
+function appendCircuitikzVoltageLabel(nodes, shapes, spec, from, to, geometry, options, pathStyle, env, generator, keys = {}, passiveBody) {
   const voltage = circuitikzVoltageSpec(options, spec, env);
   if (!voltage) return;
   const { label } = voltage;
   const scale = circuitikzLengthScale(env);
   const normal = circuitikzVoltageNormal(geometry, voltage, spec);
+  const pen = { "line width": `${pathStyle.lineWidth / (TIKZ_UNIT * canvasLengthScale(env))}cm` };
   if (generator) {
-    const { shapes: arrow, point, anchor } = generatorVoltage(geometry, normal,
+    const { shapes: arrow, point, anchor, start, tip } = generatorVoltage(geometry, normal,
       circuitikzVoltageDirectionIsBackward(voltage, spec, env), generator, pathStyle);
     shapes.push(...arrow);
-    addCircuitikzTextNode(nodes, point, label, { anchor, "inner sep": "2pt", "tikzkit layout bbox": true });
+    if (generator.externalSigns && generator.symbols) {
+      const fixBatteries = keys?.["voltage dir"] != null ? ["RP", "EF"].includes(keys["voltage dir"])
+        : env.circuitikz?.RPvoltages || env.circuitikz?.packageOptions?.EFvoltages !== undefined;
+      addAmericanVoltageSigns(nodes, fixBatteries ? tip : start, fixBatteries ? start : tip,
+        { anchor: "center", "inner sep": TIKZ_DEFAULT_INNER_SEP, ...pen }, keys);
+    }
+    addCircuitikzTextNode(nodes, point, label, { anchor, "inner sep": "2pt", "tikzkit layout bbox": true, ...pen });
     return;
   }
   if (spec.kind === "controlledVoltageSource") {
-    if (spec.sourceKind === "sinusoidal" && circuitikzUsesAmericanVoltageSource(env)) {
-      appendCircuitikzAmericanSinusoidalVoltagePolarity(nodes, geometry, voltage, spec, normal, env);
-    }
     const { point, anchor } = circuitikzControlledSourceLabelPlacement(
       { ...geometry, n: normal },
       env
@@ -6334,21 +6307,19 @@ function appendCircuitikzVoltageLabel(nodes, shapes, spec, from, to, geometry, o
     addCircuitikzTextNode(nodes, pointNormal(geometry.mid, normal, 0.78 * scale), label);
     return;
   }
-
-  // Sinusoidal voltage sources use the generic circuitikz voltage-label routine:
-  // their polarity signs sit outside the source symbol, underneath the label.
-  if (spec.kind === "voltageSource") {
-    if (spec.sourceKind === "sinusoidal") {
-      appendCircuitikzAmericanSinusoidalVoltagePolarity(nodes, geometry, voltage, spec, normal, env);
+  if (passiveBody && ["resistor", "capacitor"].includes(spec.kind) && nodeCanvasScale(options, env) === 1 &&
+      !tikzBoolean(options["transform shape"])) {
+    const layout = passiveVoltageLayout({ from, to, bodyLength: passiveBody.bodyLength, halfNormal: passiveBody.halfNormal,
+      kind: passiveBody.kind === "european" ? "generic" : spec.kind, key: voltage.key, keys: keys ?? {},
+      variables: env.variables, legacy: circuitikzUsesRPVoltages(env) || !!env.circuitikz?.packageOptions?.oldvoltagedirection });
+    if (layout) {
+      const box = { anchor: layout.anchor, "tikzkit layout bbox": true, ...pen };
+      for (const { point, text } of layout.signs) {
+        addCircuitikzTextNode(nodes, point, String(text), { ...box, "inner sep": "0pt", "node font": keys?.["voltage/american font"] });
+      }
+      addCircuitikzTextNode(nodes, layout.Vlab, label, { ...box, "inner sep": "2pt" });
+      return;
     }
-    const sourceDistance = spec.sourceKind === "sinusoidal"
-      ? 0.8 * circuitikzSourceScale(env)
-      : 0.62;
-    const labelOptions = spec.sourceKind === "sinusoidal"
-      ? { "tikzkit layout bbox": true, "minimum height": "0.38cm" }
-      : {};
-    addCircuitikzTextNode(nodes, pointNormal(geometry.mid, normal, sourceDistance * scale), label, labelOptions);
-    return;
   }
 
   const signOffset = (spec.kind === "isource" || spec.kind === "controlledCurrentSource" ? 0.28 : 0.38) * scale;
@@ -6361,32 +6332,14 @@ function appendCircuitikzVoltageLabel(nodes, shapes, spec, from, to, geometry, o
   addCircuitikzTextNode(nodes, pointNormal(geometry.mid, normal, labelOffset), label);
 }
 
-function appendCircuitikzAmericanSinusoidalVoltagePolarity(nodes, geometry, voltage, spec, normal, env = {}) {
-  const scale = circuitikzLengthScale(env);
-  const sourceScale = spec.kind === "controlledVoltageSource"
-    ? circuitikzControlledSourceScale(env)
-    : circuitikzSourceScale(env);
-  const signOffset = 0.58 * sourceScale * scale;
-  const along = 0.37 * sourceScale * scale;
-  const backward = circuitikzVoltageDirectionIsBackward(voltage, spec, env);
-  const plusAlong = backward ? along : -along;
-  const signOptions = {
-    anchor: "center",
-    "inner sep": "0pt",
-    "tikzkit layout bbox": true
+function addAmericanVoltageSigns(nodes, plus, minus, box, keys) {
+  const options = { ...box, "tikzkit layout bbox": true, "node font": keys?.["voltage/american font"] };
+  const sign = (point, key, fallback) => {
+    const value = keys?.["voltage/american " + key] ?? fallback;
+    addCircuitikzTextNode(nodes, point, String(value), options);
   };
-  addCircuitikzTextNode(
-    nodes,
-    pointNormal(pointAlong(geometry.mid, geometry.u, plusAlong), normal, signOffset),
-    "+",
-    signOptions
-  );
-  addCircuitikzTextNode(
-    nodes,
-    pointNormal(pointAlong(geometry.mid, geometry.u, -plusAlong), normal, signOffset),
-    "-",
-    signOptions
-  );
+  sign(plus, "plus", "$+$");
+  sign(minus, "minus", String.raw`$\vphantom{+}-$`);
 }
 
 function circuitikzVoltageSpec(options = {}, spec = {}, env = {}) {

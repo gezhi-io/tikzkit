@@ -24,8 +24,8 @@ test("renders circuitikz controlled sources as scaled diamond symbols", () => {
   assert.equal(controlled.filter((item) => item.subtype === "circuitikz-controlled-current-source-arrow").length, 1);
   assert.ok(left && right, "expected controlled-voltage diamond path");
   assert.ok(Math.abs(right.y - left.y) > 1.15, `expected csources/scale=1.2 span, got ${JSON.stringify({ left, right })}`);
-  assert.ok(result.ir.items.some((item) => item.type === "textNode" && item.text === "+"));
-  assert.ok(result.ir.items.some((item) => item.type === "textNode" && item.text === "-"));
+  assert.ok(result.ir.items.some((item) => item.type === "textNode" && item.text === "$+$" && item.x === 0 && item.y < 1.5));
+  assert.ok(result.ir.items.some((item) => item.type === "textNode" && item.text === "$\\vphantom{+}-$" && item.x === 0 && item.y > 1.5));
   assert.equal(result.ir.items.filter((item) => item.subtype === "circuitikz-current-arrow").length, 1);
 
   const voltageLabel = result.ir.items.find((item) => item.type === "textNode" && item.text === "$g v_x$");

@@ -2,8 +2,11 @@ import { evaluateMath, parseDimension, roundPoint } from "../../engine/math.js";
 
 const kinds = { plain: "vsource", dc: "dcvsource", sinusoidal: "vsourcesin", square: "vsourcesquare", triangular: "vsourcetri" };
 
-export function generatorSettings(kind, keys = {}, variables, scale = 1) {
-  const prefix = "bipoles/" + kinds[kind] + "/";
+export function generatorSettings(kind, keys = {}, variables, scale = 1, { american = false, controlled = false, sourceStyle } = {}) {
+  const inside = american && (kind === "plain" || (kind === "controlled" && sourceStyle === "american"));
+  const shape = controlled ? ({ sinusoidal: "cvsourcesin", empty: "ecsource" })[kind] ??
+    (inside ? "cvsourceAM" : sourceStyle === "cute" ? "cvsourceC" : "cvsource") : inside ? "vsourceAM" : kinds[kind];
+  const prefix = "bipoles/" + shape + "/";
   const num = (value, fallback) => {
     if (value == null || value === true) return fallback;
     const n = evaluateMath(String(value), variables);
@@ -13,10 +16,13 @@ export function generatorSettings(kind, keys = {}, variables, scale = 1) {
   const shapeSetting = (key, fallback) => num(keys[prefix + key], fallback);
   const length = parseDimension(String(keys["bipoles/length"] ?? "1.4cm"), variables);
   const rlen = (Number.isFinite(length) ? Math.max(0, length) : 1.4) * scale;
-  const size = rlen * Math.max(0, setting("sources/scale", 1));
-  const halfAlong = size * Math.max(0, shapeSetting("width", .6)) / 2;
-  const halfNormal = size * Math.max(0, shapeSetting("height", .6)) / 2;
-  const labelKey = keys["voltage/generator label mode"] === "straight"
+  const size = rlen * Math.max(0, setting(controlled ? "csources/scale" : "sources/scale", 1));
+  // American shapes use a lowercase size register, but their per-bipole
+  // voltage settings are keyed by the case-sensitive shape name (vsourceAM).
+  const sizePrefix = shape === "cvsourceC" ? "bipoles/cvsource/" : prefix.toLowerCase();
+  const halfAlong = size * Math.max(0, setting(sizePrefix + "width", controlled ? .7 : .6)) / 2;
+  const halfNormal = size * Math.max(0, setting(sizePrefix + "height", controlled ? .7 : .6)) / 2;
+  const labelKey = american ? "voltage/american label distance" : keys["voltage/generator label mode"] === "straight"
     ? "voltage/straight label distance" : "voltage/european label distance";
   const divisor = setting("current arrow scale", 16);
   return { halfAlong, halfNormal, bodyLength: halfAlong * 2,
@@ -24,7 +30,9 @@ export function generatorSettings(kind, keys = {}, variables, scale = 1) {
     bump: shapeSetting("voltage/bump a", setting("voltage/bump a", 1.2)) +
       setting("voltage shift sources adjust", .5) * setting("voltage/shift", 0),
     additional: shapeSetting("voltage/additional shift", 0),
-    labelOffset: (shapeSetting(labelKey, setting(labelKey, 1.4)) - 1.2) * halfNormal,
+    labelOffset: (shapeSetting(labelKey, inside ? 1.2 : setting(labelKey, 1.4)) - 1.2) *
+      (inside && keys[prefix + "height"] == null ? size / 2 : halfNormal),
+    american, externalSigns: american && !inside,
     arrowStep: rlen / (divisor > 0 ? divisor : 16), symbols: keys["voltage/symbols"] !== false };
 }
 
@@ -56,10 +64,10 @@ export function generatorVoltage(geometry, normal, backward, settings, pathStyle
   const start = at(mid, u, -x), tip = at(mid, u, x);
   const style = { stroke: pathStyle.stroke || "black", fill: "none", lineWidth: pathStyle.lineWidth,
     markerStart: undefined, markerEnd: undefined, lineCap: "butt", lineJoin: "miter" };
-  const shapes = settings.symbols ? [
+  const shapes = !settings.american && settings.symbols ? [
     { type: "path", subtype: "circuitikz-voltage-arrow", style,
       commands: [{ type: "moveTo", ...start }, { type: "lineTo", ...tip }] },
     currarrowHead(tip, u, settings.arrowStep, style, "circuitikz-voltage-arrow-head")
   ] : [];
-  return { shapes, point: at(mid, normal, settings.labelOffset), anchor: annotationAnchor(geometry.u, normal) };
+  return { shapes, start, tip, point: at(mid, normal, settings.labelOffset), anchor: annotationAnchor(geometry.u, normal) };
 }
