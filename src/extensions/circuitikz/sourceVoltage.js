@@ -38,8 +38,8 @@ export function currarrowHead(tip, u, step, style, subtype) {
       { type: "lineTo", ...tip }, { type: "lineTo", ...at(base, n, .8 * step) }, { type: "closePath" }] };
 }
 
-function labelAnchor(u, n) {
-  // pgfcircvoltage snaps to cardinal anchors within its integer angle bands.
+export function annotationAnchor(u, n) {
+  // Current and voltage labels snap to cardinal anchors in the same angle bands.
   const angle = Math.floor((Math.atan2(u.y, u.x) * 180 / Math.PI + 360) % 360);
   const vertical = n.y >= 0 ? "south" : "north", horizontal = n.x >= 0 ? "west" : "east";
   if (angle <= 4 || angle >= 356 || (angle >= 176 && angle <= 184)) return vertical;
@@ -61,5 +61,5 @@ export function generatorVoltage(geometry, normal, backward, settings, pathStyle
       commands: [{ type: "moveTo", ...start }, { type: "lineTo", ...tip }] },
     currarrowHead(tip, u, settings.arrowStep, style, "circuitikz-voltage-arrow-head")
   ] : [];
-  return { shapes, point: at(mid, normal, settings.labelOffset), anchor: labelAnchor(geometry.u, normal) };
+  return { shapes, point: at(mid, normal, settings.labelOffset), anchor: annotationAnchor(geometry.u, normal) };
 }

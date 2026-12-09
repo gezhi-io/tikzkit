@@ -8,6 +8,9 @@ The [eight high-difference cases](qa/2026-12-08-high-difference-eight.md) compar
 with the original MacTeX PDFs and local tikztosvg, including two-pass overlays.
 These focused corrections do not certify a whole package.
 
+For CircuitikZ, see the [external current arrow comparison](qa/2026-12-10-current-annotations.md)
+for the lead selection, direction and label geometry of the supported bipoles.
+
 Ordinary `decorations.text` now shapes rigid text and math groups on the path.
 The [native box and browser comparison](qa/2026-11-25-native-decoration-boxes.md)
 covers the default Roman outlines, kerns, ligatures, fractions and scripts.

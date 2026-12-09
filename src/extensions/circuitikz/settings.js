@@ -17,7 +17,7 @@ const keys = new Set(["bipoles/length", "bipoles/thickness", "bipoles/border mar
   "monopoles/ground/connectionthickness", "monopoles/ground/thickness", "monopoles/rground/thickness", "monopoles/tground/thickness",
   "nodes width", "open poles fill", "poles/open fill opacity", "poles/full fill opacity", "color",
   "transistors/scale", "transistors/thickness", "tripoles/thickness", "tripoles/mos style",
-  "sources/scale", "current arrow scale", "voltage/shift", "voltage/bump a",
+  "sources/scale", "current arrow scale", "current/distance", "voltage/shift", "voltage/bump a",
   "voltage/european label distance", "voltage/straight label distance", "voltage shift sources adjust"]);
 const sourceKey = /^bipoles\/(?:vsource|dcvsource|vsourcesin|vsourcesquare|vsourcetri)\/(?:width|height|voltage\/(?:bump a|additional shift|european label distance|straight label distance))$/;
 const potentiometerKey = /^bipoles\/(?:generic )?potentiometer\/(?:width|height|height 2|wiper pos)$/;
@@ -65,6 +65,9 @@ export function withCircuitikzKeys(state, options) {
         (key === "resistor" && (value === "american" || value === "european"))) {
       stored = key === "resistor" ? value : key.startsWith("european") ? "european" : "american";
       key = "resistor/kind";
+    } else if (key === "no i symbols" || key === "i symbols") {
+      stored = key === "i symbols";
+      key = "current/symbols";
     } else if (key === "no v symbols" || key === "v symbols") {
       stored = key === "v symbols";
       key = "voltage/symbols";

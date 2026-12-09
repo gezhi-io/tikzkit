@@ -214,3 +214,7 @@ texPackage.registryNoteSuffixLatest += " The standalone waves node strokes seven
 texPackage.registryImplementedByLatest += ";src/extensions/circuitikz/mosfetNodes.js";
 texPackage.localSourceReviewedLatest += "; pgfcirctripoles.tex and pgfcirc.defines.tex (plain enhancement MOS geometry, terminals and gate dot)";
 texPackage.registryNoteSuffixLatest += " Plain NMOS and PMOS nodes share source-based body, gate dot, current arrow, bounding box and G/S/D geometry. This does not cover depletion or body-diode variants. See docs/qa/2026-12-08-high-difference-eight.md.";
+
+texPackage.registryImplementedByLatest += ";src/extensions/circuitikz/currentAnnotation.js";
+texPackage.localSourceReviewedLatest += "; pgfcirccurrent.tex, pgfcircpath.tex, pgfcircshapes.tex and pgfcirc.defines.tex (external current position, direction, text anchor, pen and reference length)";
+texPackage.registryNoteSuffixLatest += " External current arrows interpolate along the selected lead; shorts use the whole branch. The label stays when current symbols are disabled. See docs/qa/2026-12-10-current-annotations.md.";

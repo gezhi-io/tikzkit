@@ -20,6 +20,7 @@ import { isRoundNode, roundNodeSize } from "../tikz/roundNodeGeometry.js";
 import { nodeBoxDimensions } from "../tikz/nodeDimensions.js";
 import { doubleStrokeOptions } from "../tikz/doubleStroke.js";
 import { currarrowHead, generatorSettings, generatorVoltage } from "../extensions/circuitikz/sourceVoltage.js";
+import { currentAnnotation } from "../extensions/circuitikz/currentAnnotation.js";
 import { circleToPath, cubicPointAt, cubicTangentAt, ellipseToPath, flattenPath, pathIntersectionDetails, pathLength, pointAtLength } from "./geometry.js";
 import { resolveCalcExpression, resolveCalcOffsetExpression } from "../tikz/libraries/calc.js";
 import { automataPlacement, automataStyles, replayAutomataNodeParameters } from "../tikz/libraries/automata.js";
@@ -3017,7 +3018,11 @@ function appendCircuitikzToSegment({ commands, shapes, nodes, from, to, fromRef,
   // painted leads use TikZ's implicit shape borders; explicit anchors are literal.
   const wire = spec.kind === "mosfet" ? { from, to } : clipNodeLineEndpoints(from, fromRef, to, toRef, env);
   if (spec.kind !== "mosfet" && shouldBreakAtNodeExit(fromRef)) moveToNodeExit(commands, wire.from);
-  const splitWire = (length, ends) => appendCircuitikzSplitWire(commands, wire.to, geometry, length, pathStyle, styleHints, options, env, ends);
+  let contacts;
+  const splitWire = (length, ends) => {
+    contacts = appendCircuitikzSplitWire(commands, wire.to, geometry, length, pathStyle, styleHints, options, env, ends);
+    return contacts;
+  };
   let passiveBody = null;
   if (spec.kind === "short") {
     commands.push(lineToCommand(wire.to));
@@ -3119,7 +3124,7 @@ function appendCircuitikzToSegment({ commands, shapes, nodes, from, to, fromRef,
   }
   appendCircuitikzComponentLabel(nodes, spec, geometry, options, env, passiveBody, keys, pathStyle);
   appendCircuitikzAnnotationLabel(nodes, spec, geometry, options, env);
-  appendCircuitikzCurrentLabel(nodes, shapes, spec, from, to, geometry, options, pathStyle, env, passiveBody?.bodyLength);
+  appendCircuitikzCurrentLabel(nodes, shapes, spec, from, to, geometry, options, pathStyle, env, contacts, keys);
   appendCircuitikzFlowLabel(nodes, shapes, spec, from, to, geometry, options, pathStyle, env, passiveBody?.bodyLength);
   appendCircuitikzVoltageLabel(nodes, shapes, spec, from, to, geometry, options, pathStyle, env, generator);
 
@@ -6157,28 +6162,19 @@ function circuitikzOuterTextAnchor(normal) {
   return normal.y >= 0 ? "south" : "north";
 }
 
-function appendCircuitikzCurrentLabel(nodes, shapes, spec, from, to, geometry, options = {}, pathStyle = {}, env = {}, fixedLength) {
+function appendCircuitikzCurrentLabel(nodes, shapes, spec, from, to, geometry, options, pathStyle, env, contacts, keys) {
   const current = circuitikzCurrentSpec(options, spec, env);
   if (!current) return;
-  const scale = circuitikzLengthScale(env);
-  const bodyLength = fixedLength ?? (spec.kind === "short" ? 0 : circuitikzBodyLength(spec.kind, geometry.length, env));
-  const leadLength = Math.max(0, (geometry.length - bodyLength) / 2);
-  let center = geometry.mid;
-  if (spec.kind !== "short" && leadLength > 0.02) {
-    const before = current.key.includes(">_") || current.key.includes(">^") || current.key.includes("^>") || current.key.includes("_>");
-    if (before) {
-      center = pointAlong(from, geometry.u, Math.min(leadLength * 0.65, leadLength - 0.08 * scale));
-    } else if (current.key === "i") {
-      center = pointAlong(geometry.mid, geometry.u, bodyLength / 2 + Math.min(leadLength * 0.42, 0.18 * scale));
-    } else {
-      center = pointAlong(geometry.mid, geometry.u, 0);
-    }
-  }
-  const arrowHalf = 0.18 * scale;
-  shapes.push(circuitikzCurrentTriangleItem(pointAlong(center, geometry.u, arrowHalf * 0.25), geometry, pathStyle, env));
-  const side = current.key.includes("_") ? -1 : 1;
-  const labelCenter = current.key === "i" && spec.kind !== "short" ? pointAlong(center, geometry.u, 0.2 * scale) : center;
-  addCircuitikzTextNode(nodes, pointNormal(labelCenter, geometry.n, side * 0.34 * scale), current.label);
+  const oldDirection = circuitikzUsesRPVoltages(env) || !!env.circuitikz?.packageOptions?.oldvoltagedirection;
+  const voltage = !oldDirection && (spec.kind === "voltageSource" || spec.kind === "controlledVoltageSource");
+  const reversedVoltage = String(spec.voltageKey || "").includes("<");
+  const annotation = currentAnnotation(current.key, geometry, from, to, contacts, keys || {}, env.variables,
+    nodeCanvasScale(options, env), pathStyle, { oldDirection, before: voltage && !reversedVoltage, below: voltage && reversedVoltage });
+  if (annotation.head) shapes.push(annotation.head);
+  addCircuitikzTextNode(nodes, annotation.point, current.label, {
+    anchor: annotation.anchor, "inner sep": TIKZ_DEFAULT_INNER_SEP, "tikzkit layout bbox": true,
+    "line width": `${pathStyle.lineWidth / (TIKZ_UNIT * canvasLengthScale(env))}cm`
+  });
 }
 
 function appendCircuitikzFlowLabel(nodes, shapes, spec, from, to, geometry, options = {}, pathStyle = {}, env = {}, fixedLength) {
