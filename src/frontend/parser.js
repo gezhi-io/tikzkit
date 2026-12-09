@@ -2668,14 +2668,17 @@ function parseTabularPictureLayout(source, definition) {
 function parseTabularColumnSpec(raw) {
   const columns = [];
   let pendingLeftRule = false;
-  for (const char of String(raw || "")) {
+  // The table lowerer keeps r@{}l with its spanning header as one logical
+  // column, so row cell indices still index the original data columns.
+  for (const match of String(raw || "").matchAll(/\\tikzkitpair\{([lcr])\}|[lcr|]/g)) {
+    const char = match[0];
     if (char === "|") {
       if (columns.length) columns[columns.length - 1].rightRule = true;
       else pendingLeftRule = true;
       continue;
     }
-    if (!/[lcr]/.test(char)) continue;
-    columns.push({ align: char, leftRule: pendingLeftRule, rightRule: false });
+    columns.push({ align: match[1] || char, ...(match[1] && { separatorPair: true }),
+      leftRule: pendingLeftRule, rightRule: false });
     pendingLeftRule = false;
   }
   if (pendingLeftRule && columns.length) columns.at(-1).rightRule = true;

@@ -1,5 +1,8 @@
 # pgfplotstable Scientific Exponent Alignment QA (2026-08-06)
 
+Historical review: its conclusions about whole cells and alignment are superseded by
+the [native table expansion and browser comparison](2026-12-10-pgfplotstable-pair-alignment.md).
+
 ## Scope
 
 This slice adds `sci sep align` to the existing `\pgfplotstabletypeset` path.

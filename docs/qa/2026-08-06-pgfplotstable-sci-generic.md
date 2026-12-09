@@ -1,5 +1,8 @@
 # pgfplotstable Scientific Generic QA (2026-08-06)
 
+Historical review: its conclusions about whole cells and alignment are superseded by
+the [native table expansion and browser comparison](2026-12-10-pgfplotstable-pair-alignment.md).
+
 ## Scope
 
 This slice implements the documented, data-only `sci generic` number-printer

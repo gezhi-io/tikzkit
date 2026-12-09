@@ -16,3 +16,27 @@ export function extractBalanced(text, start, open, close) {
   }
   return null;
 }
+
+export function skipWhitespace(text, index) {
+  let cursor = index;
+  while (/\s/.test(text[cursor] || "")) cursor += 1;
+  return cursor;
+}
+
+export function parseOptionalOptions(text, start) {
+  let index = skipWhitespace(text, start);
+  if (text[index] !== "[") return { raw: "", end: index };
+  const parsed = extractBalanced(text, index, "[", "]");
+  if (!parsed) return { raw: "", end: index };
+  return { raw: parsed.content, end: parsed.end };
+}
+
+export function stripOuterBracesText(value) {
+  let text = String(value ?? "").trim();
+  while (text.startsWith("{") && text.endsWith("}")) {
+    const balanced = extractBalanced(text, 0, "{", "}");
+    if (!balanced || balanced.end !== text.length) break;
+    text = balanced.content.trim();
+  }
+  return text;
+}

@@ -78,15 +78,19 @@ export function scaleNativeMathBox(box, scale) {
 
 function list(nodes, ctx) {
   const entries = nodes.map(node => build(node, ctx));
-  // TeX converts binary operators to ordinary atoms at boundaries and after
-  // operators/opening delimiters. Script styles suppress non-operator glue.
-  for (let i = 0; i < entries.length; i++) {
-    if (entries[i].atom !== "bin") continue;
-    const prev = entries[i - 1]?.atom;
-    const next = entries[i + 1]?.atom;
-    if (!prev || ["bin", "op", "rel", "open", "punct"].includes(prev) ||
-        !next || ["rel", "close", "punct"].includes(next)) entries[i].atom = "ord";
+  // TeX classifies a binary operator by neighboring math atoms. Explicit
+  // glue and kerns advance the cursor but do not count as either neighbor.
+  let lastAtom;
+  for (const entry of entries) {
+    if (!entry.atom) continue;
+    if (entry.atom === "bin" && (!lastAtom || ["bin", "op", "rel", "open", "punct"].includes(lastAtom.atom))) {
+      entry.atom = "ord";
+    } else if (lastAtom?.atom === "bin" && ["rel", "close", "punct"].includes(entry.atom)) {
+      lastAtom.atom = "ord";
+    }
+    lastAtom = entry;
   }
+  if (lastAtom?.atom === "bin") lastAtom.atom = "ord";
   const box = empty();
   box.paragraphParts = [];
   let previous;

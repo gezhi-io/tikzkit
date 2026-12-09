@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { assertNativePlainText } from "./helpers/native-math-svg.js";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { parseTikz, tikzToSvg } from "../src/index.js";
+import { preprocessTikzSource } from "../src/frontend/latex-shell.js";
 import { assertNativeText, nativeMathGroups } from "./helpers/native-math-svg.js";
 
 const SOURCE = readFileSync(
@@ -124,17 +124,21 @@ test("aligns supported fixed pgfplotstable values on one decimal anchor", () => 
   const trailing = result.ir.items.filter((item) => item.subtype === "tabular-decimal-trailing");
 
   assert.deepEqual(result.diagnostics, []);
-  assert.deepEqual(leading.map((item) => item.text), ["1", "12", "123"]);
-  assert.deepEqual(trailing.map((item) => item.text), [".20", ".34", ".40"]);
+  assert.deepEqual(leading.map((item) => item.text), ["$1$", "$12$", "$123$"]);
+  assert.deepEqual(trailing.map((item) => item.text), ["$.20$", "$.34$", "$.40$"]);
   assert.ok(leading.every((item) => item.x === leading[0].x));
   assert.ok(trailing.every((item) => item.x === trailing[0].x));
   assert.ok(leading.every((item, index) => item.x === trailing[index].x));
+  const groups = nativeMathGroups(result.svg);
+  assert.deepEqual(groups.map(group => group.text), ["1", ".20", "12", ".34", "123", ".40"]);
   leading.forEach((item, index) => {
-    const left = assertNativePlainText(result.svg, item.text);
-    const right = assertNativePlainText(result.svg, trailing[index].text);
+    const left = groups[2 * index], right = groups[2 * index + 1];
+    for (const glyph of [...left.glyphs, ...right.glyphs]) {
+      assert.equal(glyph.family, glyph.text === "." ? "TikZKitCMMI10" : "TikZKitCMR10");
+    }
     // CMR10 digits each advance 5.00002pt. Native paint must end/start
     // at the shared decimal anchor, regardless of SVG serialization.
-    assert.ok(Math.abs(left.x + item.text.length * 5.00002 * left.scale - item.x * 100) < .001);
+    assert.ok(Math.abs(left.x + left.text.length * 5.00002 * left.scale - item.x * 100) < .001);
     assert.ok(Math.abs(right.x - item.x * 100) < .001);
     assert.ok(Math.abs(left.y - right.y) < .001);
   });
@@ -173,59 +177,94 @@ test("aligns supported pgfplotstable scientific exponents on one shared anchor",
   });
 });
 
-test("formats pgfplotstable scientific subscripts without inventing sci sep alignment", () => {
-  const result = tikzToSvg(SCIENTIFIC_SUBSCRIPT_SOURCE, { mathRenderer: "svg-text" });
-  const tabularText = result.ir.items.filter((item) => item.subtype === "tabular-text");
+for (const [label, operator, source] of [
+  ["Subscript", "_", SCIENTIFIC_SUBSCRIPT_SOURCE],
+  ["Superscript", "^", SCIENTIFIC_SUPERSCRIPT_SOURCE]
+]) {
+  test(`splits the aligned pgfplotstable ${label.toLowerCase()} but keeps its plain column intact`, () => {
+    const { ir, diagnostics } = tikzToSvg(source, { mathRenderer: "svg-text" });
+    const texts = subtype => ir.items.filter(item => item.subtype === subtype).map(item => item.text);
+    const mantissas = ["1.00", "9.80", "1.23", "1.00", "0.00"];
+    const scripts = [-3, -2, 2, 0, 0].map(exp => `${operator}{${exp}}`);
+    assert.deepEqual(diagnostics, []);
+    assert.deepEqual(texts("tabular-text"), ["Sample", label, label + " align",
+      ...mantissas.flatMap((m, i) => ["ABCDE"[i], `$${m}${scripts[i]}$`])]);
+    assert.deepEqual(texts("tabular-scientific-leading"), mantissas.map(m => `$${m}$`));
+    assert.deepEqual(texts("tabular-scientific-trailing"), scripts.map(s => `$${s}$`));
+  });
+}
 
-  assert.deepEqual(result.diagnostics, []);
-  assert.deepEqual(
-    tabularText.map((item) => item.text),
-    [
-      "Sample", "Subscript", "Subscript align",
-      "A", String.raw`$1.00_{-3}$`, String.raw`$1.00_{-3}$`,
-      "B", String.raw`$9.80_{-2}$`, String.raw`$9.80_{-2}$`,
-      "C", String.raw`$1.23_{2}$`, String.raw`$1.23_{2}$`,
-      "D", String.raw`$1.00_{0}$`, String.raw`$1.00_{0}$`,
-      "E", String.raw`$0.00_{0}$`, String.raw`$0.00_{0}$`
-    ]
-  );
-  assert.equal(result.ir.items.some((item) => item.subtype?.startsWith("tabular-scientific-")), false);
+test("keeps the empty exponent printed by native sci generic column styles", () => {
+  const { ir, diagnostics } = tikzToSvg(SCIENTIFIC_GENERIC_SOURCE, { mathRenderer: "svg-text" });
+  const texts = subtype => ir.items.filter(item => item.subtype === subtype).map(item => item.text);
+  const suffix = String.raw`\,\times\,10^{}`;
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(texts("tabular-text"), [
+    "Sample", "Generic", "Unit mantissa false", "Generic align",
+    "A", `$1.00${suffix}$`, "$10^{}$",
+    "B", `$1.23${suffix}$`, `$1.23${suffix}$`,
+    "C", `$1.00${suffix}$`, "$10^{}$",
+    "D", `$0.00${suffix}$`, `$0.00${suffix}$`,
+    "E", `$-1.00${suffix}$`, "$-10^{}$"
+  ]);
+  assert.deepEqual(texts("tabular-scientific-leading"), ["$1.00$", "$1.23$", "$1.00$", "$0.00$", "$-1.00$"]);
+  assert.deepEqual(texts("tabular-scientific-trailing"), Array(5).fill(`$${suffix}$`));
 });
 
-test("formats pgfplotstable scientific superscripts without inventing sci sep alignment", () => {
-  const result = tikzToSvg(SCIENTIFIC_SUPERSCRIPT_SOURCE, { mathRenderer: "svg-text" });
-  const tabularText = result.ir.items.filter((item) => item.subtype === "tabular-text");
+function loweredTable(source) {
+  const lowered = preprocessTikzSource(source);
+  assert.deepEqual(lowered.diagnostics, []);
+  return lowered.source.match(/\\begin\{tabular\}[\s\S]*?\\end\{tabular\}/)[0];
+}
 
-  assert.deepEqual(result.diagnostics, []);
-  assert.deepEqual(
-    tabularText.map((item) => item.text),
-    [
-      "Sample", "Superscript", "Superscript align",
-      "A", String.raw`$1.00^{-3}$`, String.raw`$1.00^{-3}$`,
-      "B", String.raw`$9.80^{-2}$`, String.raw`$9.80^{-2}$`,
-      "C", String.raw`$1.23^{2}$`, String.raw`$1.23^{2}$`,
-      "D", String.raw`$1.00^{0}$`, String.raw`$1.00^{0}$`,
-      "E", String.raw`$0.00^{0}$`, String.raw`$0.00^{0}$`
-    ]
-  );
-  assert.equal(result.ir.items.some((item) => item.subtype?.startsWith("tabular-scientific-")), false);
+test("sci generic binds direct #1 and nested ##1 to the exponent, not a column argument", () => {
+  // Fully qualified keys exercise PGF directly, without pgfkeys' search-also fallback.
+  const table = loweredTable(String.raw`\pgfplotstabletypeset[
+    sci,sci sep align=r,/pgf/number format/sci generic={mantissa sep={\times},exponent={10^{#1}}},
+    columns/doubled/.style={/pgf/number format/sci generic={mantissa sep={\times},exponent={10^{##1}}}},
+    columns/single/.style={/pgf/number format/sci generic={mantissa sep={\times},exponent={10^{#1}}}}
+  ]{
+direct doubled single
+0.001 0.001 0.001
+123 123 123
+}`);
+  assert.equal(table, String.raw`\begin{tabular}{\tikzkitpair{r}\tikzkitpair{r}\tikzkitpair{r}}
+direct & doubled & single\\
+\tikzkitscifrag{1}{\times10^{-3}} & \tikzkitscifrag{1}{\times10^{-3}} & \tikzkitscifrag{1}{\times10^{}}\\
+\tikzkitscifrag{1.23}{\times10^{2}} & \tikzkitscifrag{1.23}{\times10^{2}} & \tikzkitscifrag{1.23}{\times10^{}}
+\end{tabular}`);
 });
 
-test("formats pgfplotstable sci generic templates and the hidden-unit-mantissa branch", () => {
-  const result = tikzToSvg(SCIENTIFIC_GENERIC_SOURCE, { mathRenderer: "svg-text" });
-  const tabularText = result.ir.items.filter((item) => item.subtype === "tabular-text");
-
-  assert.deepEqual(result.diagnostics, []);
-  assert.deepEqual(
-    tabularText.map((item) => item.text),
-    [
-      "Sample", "Generic", "Unit mantissa false", "Generic align",
-      "A", String.raw`$1.00\,\times\,10^{-3}$`, String.raw`$10^{-3}$`, String.raw`$1.00\,\times\,10^{-3}$`,
-      "B", String.raw`$1.23\,\times\,10^{2}$`, String.raw`$1.23\,\times\,10^{2}$`, String.raw`$1.23\,\times\,10^{2}$`,
-      "C", String.raw`$1.00\,\times\,10^{0}$`, String.raw`$10^{0}$`, String.raw`$1.00\,\times\,10^{0}$`,
-      "D", String.raw`$0.00\,\times\,10^{0}$`, String.raw`$0.00\,\times\,10^{0}$`, String.raw`$0.00\,\times\,10^{0}$`,
-      "E", String.raw`$-1.00\,\times\,10^{-3}$`, String.raw`$-10^{-3}$`, String.raw`$-1.00\,\times\,10^{-3}$`
-    ]
-  );
-  assert.equal(result.ir.items.some((item) => item.subtype?.startsWith("tabular-scientific-")), false);
+test("paired numeric columns protect math commas and preserve empty right fragments", () => {
+  const source = String.raw`\pgfplotstabletypeset[
+    columns/a/.style={fixed,dec sep align=r},
+    columns/b/.style={fixed,use comma,dec sep align=l},
+    columns/c/.style={sci,use comma,sci sep align},
+    columns/d/.style={fixed,sci sep align},
+    columns/e/.style={sci,sci E,sci sep align}
+  ]{
+a b c d e
+1234.5 1234.5 1234.5 1234.5 .0025
+12345 12345 12345 12345 12345
+}`;
+  assert.equal(loweredTable(source), String.raw`\begin{tabular}{\tikzkitpair{r}\tikzkitpair{l}\tikzkitpair{c}\tikzkitpair{c}\tikzkitpair{c}}
+a & b & c & d & e\\
+\tikzkitdecimal{1{,}234}{.5} & \tikzkitdecimal{1.234}{{,}5} & \tikzkitscifrag{1{,}23}{\cdot 10^{3}} & \tikzkitscifrag{1{,}234.5}{} & \tikzkitscifrag{2.5}{E{-}3}\\
+\tikzkitdecimal{12{,}345}{} & \tikzkitdecimal{12.345}{} & \tikzkitscifrag{1{,}23}{\cdot 10^{4}} & \tikzkitscifrag{12{,}345}{} & \tikzkitscifrag{1.23}{E{+}4}
+\end{tabular}`);
+  const { svg, ir, diagnostics } = tikzToSvg(source, { mathRenderer: "svg-text" });
+  assert.deepEqual(diagnostics, []);
+  const groups = nativeMathGroups(svg);
+  for (const text of ["1,234", ",5"]) {
+    const { glyphs } = groups.find(group => group.text === text);
+    const comma = glyphs.findIndex(glyph => glyph.text === ",");
+    assert.equal(glyphs[comma].family, "TikZKitCMMI10");
+    assert.ok(Math.abs(glyphs[comma + 1].x - glyphs[comma].x - 2.777786) < .001, "no punctuation glue");
+  }
+  const [fractional, , integer] = ir.items.filter(item => item.subtype === "tabular-decimal-leading");
+  assert.equal(integer.text, "$12{,}345$");
+  assert.equal(integer.x, fractional.x);
+  const group = groups.find(group => group.text === "12,345");
+  const width = group.glyphs.at(-1).x + 5.00002;
+  assert.ok(Math.abs(group.x + width * group.scale - integer.x * 100) < .001);
 });

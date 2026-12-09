@@ -40,7 +40,7 @@ const CORE_PACKAGE_SUPPORT = {
   },
   pgfplotstable: {
     status: "partial",
-    implementedBy: "src/frontend/latex-shell.js:collectPgfplotstableReads",
+    implementedBy: "src/frontend/pgfplotstable.js:collectPgfplotstableReads",
     notes: "\\pgfplotstableread table data usable by addplot table"
   },
   pgfcalendar: {

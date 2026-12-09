@@ -1,5 +1,6 @@
 import { applyPathDecoration, supportedPathDecoration, decoratedSnakeOmitsArrowPaintBounds } from "../tikz/decorations/path.js";
 import { literalRegisterLengthCm, parseFinitePgfLength } from "./units.js";
+import { tabularCellCenterY, tabularCellTextLayout } from "./tabularText.js";
 import { coordinateComponentHasDimension, parseCoordinateCanvasDimension, parseCoordinateFactor, resolveImplicitTwoPartCoordinate } from "./coordinateComponents.js";
 import { layoutNativeMath } from "../tex/mathBox.js";
 import { layoutNativeText, layoutNativeTextRun, nativeTypewriterFont } from "../tex/textBox.js";
@@ -503,9 +504,6 @@ const TABULAR_ROW_PADDING = 0;
 const TABULAR_TEXT_HEIGHT = parseDimension("12pt", {});
 const TABULAR_EMPTY_ROW_HEIGHT = parseDimension("11pt", {});
 const TABULAR_BLOCK_GAP = 0.45;
-// TeX's separate math fragments retain a small glyph side-bearing allowance
-// even when a tabular r@{}l pair removes its inter-column material.
-const TABULAR_SCIENTIFIC_FRAGMENT_PADDING = parseDimension("1.4pt", {});
 
 // A document tabular is a measuring layout, not a TikZ transform. Evaluate
 // every picture in its own local coordinate space, then reproduce TeX's
@@ -535,20 +533,29 @@ function appendSingleTabularPictureLayout(documentIr, layout, rendered) {
   const columns = layout.columns || [];
   if (!columns.length) return;
   const rows = layout.rows || [];
+  const pairedTable = columns.some(column => column.separatorPair);
+  const textBoxes = new Map();
   const columnContentWidths = columns.map(() => 0);
   const columnPairedTextMetrics = columns.map(() => ({ left: 0, right: 0 }));
   const rowContentHeights = rows.map((row) => row.blank ? 0 : TABULAR_TEXT_HEIGHT);
+  const rowAscents = rows.map(() => TABULAR_TEXT_HEIGHT * 0.7);
+  const rowDepths = rows.map(() => TABULAR_TEXT_HEIGHT * 0.3);
 
   for (const row of rows) {
     for (const cell of row.cells || []) {
       const column = Number(cell.column);
       if (!Number.isInteger(column) || column < 0 || column >= columns.length) continue;
       let cellHeight = cell.text ? TABULAR_TEXT_HEIGHT : 0;
-      const textLayout = tabularCellTextLayout(cell.text);
+      const textLayout = tabularCellTextLayout(cell.text, pairedTable);
+      textBoxes.set(cell, textLayout);
       let cellWidth = textLayout.width;
       if (textLayout.alignment) {
-        columnPairedTextMetrics[column].left = Math.max(columnPairedTextMetrics[column].left, textLayout.leftWidth);
-        columnPairedTextMetrics[column].right = Math.max(columnPairedTextMetrics[column].right, textLayout.rightWidth);
+        columnPairedTextMetrics[column].left = Math.max(columnPairedTextMetrics[column].left, textLayout.left.width);
+        columnPairedTextMetrics[column].right = Math.max(columnPairedTextMetrics[column].right, textLayout.right.width);
+      }
+      if (pairedTable) {
+        rowAscents[row.index] = Math.max(rowAscents[row.index], textLayout.height || 0);
+        rowDepths[row.index] = Math.max(rowDepths[row.index], textLayout.depth || 0);
       }
       for (const pictureIndex of cell.pictureIndices || []) {
         const renderedPicture = rendered.get(pictureIndex);
@@ -561,10 +568,15 @@ function appendSingleTabularPictureLayout(documentIr, layout, rendered) {
     }
   }
 
-  const columnWidths = columnContentWidths.map((width) => Math.max(TABULAR_TEXT_HEIGHT, width) + TABULAR_COLUMN_PADDING * 2);
+  for (const [i, pair] of columnPairedTextMetrics.entries()) {
+    // TeX measures each physical column first. A spanning header's excess
+    // width accrues to the final column; it does not move their shared join.
+    columnContentWidths[i] = Math.max(columnContentWidths[i], pair.left + pair.right);
+  }
+  const columnWidths = columnContentWidths.map((width) => Math.max(pairedTable ? 0 : TABULAR_TEXT_HEIGHT, width) + TABULAR_COLUMN_PADDING * 2);
   const rowHeights = rowContentHeights.map((height, index) => rows[index].blank
     ? TABULAR_EMPTY_ROW_HEIGHT
-    : Math.max(TABULAR_TEXT_HEIGHT, height) + TABULAR_ROW_PADDING * 2);
+    : Math.max(rowAscents[index] + rowDepths[index], height) + TABULAR_ROW_PADDING * 2);
   const existingBounds = computeItemsBoundingBox([
     ...(documentIr.backgroundItems || []),
     ...(documentIr.items || [])
@@ -603,6 +615,7 @@ function appendSingleTabularPictureLayout(documentIr, layout, rendered) {
 
   for (const row of rows) {
     const centerY = rowCenters[row.index];
+    const baseline = pairedTable ? centerY + rowHeights[row.index] / 2 - rowAscents[row.index] : undefined;
     for (const cell of row.cells || []) {
       const column = Number(cell.column);
       if (!Number.isInteger(column) || column < 0 || column >= columns.length) continue;
@@ -621,36 +634,26 @@ function appendSingleTabularPictureLayout(documentIr, layout, rendered) {
         documentIr.items.push(...items);
       }
       if (cell.text) {
-        const textLayout = tabularCellTextLayout(cell.text);
+        const textLayout = textBoxes.get(cell);
         if (textLayout.alignment) {
-          const pairedMetrics = columnPairedTextMetrics[column];
-          const pairedGroupWidth = pairedMetrics.left + pairedMetrics.right;
-          const pairedAnchorX = contentLeft + Math.max(0, (contentWidth - pairedGroupWidth) / 2) + pairedMetrics.left;
-          if (textLayout.left) {
+          const pairedAnchorX = contentLeft + columnPairedTextMetrics[column].left;
+          for (const [box, side, anchor] of [[textLayout.left, "leading", "end"], [textLayout.right, "trailing", "start"]]) {
+            if (!box.text) continue;
             documentIr.items.push(createTextShape(
-              textLayout.left,
+              box.text,
               pairedAnchorX,
-              centerY,
+              tabularCellCenterY(box, baseline, centerY),
               tabularTextStyle(),
-              { subtype: `tabular-${textLayout.alignment}-leading`, svgTextAnchor: "end", svgTextX: pairedAnchorX, font: createFontSpec() }
-            ));
-          }
-          if (textLayout.right) {
-            documentIr.items.push(createTextShape(
-              textLayout.right,
-              pairedAnchorX,
-              centerY,
-              tabularTextStyle(),
-              { subtype: `tabular-${textLayout.alignment}-trailing`, svgTextAnchor: "start", svgTextX: pairedAnchorX, font: createFontSpec() }
+              { subtype: "tabular-" + textLayout.alignment + "-" + side, svgTextAnchor: anchor, svgTextX: pairedAnchorX, font: createFontSpec() }
             ));
           }
           continue;
         }
-        const textX = tabularTextAnchorX(columns[column].align, contentLeft, contentWidth, textLayout.width);
+        const textX = tabularTextAnchorX(columns[column].align, contentLeft, contentWidth);
         documentIr.items.push(createTextShape(
           textLayout.text,
           textX,
-          centerY,
+          tabularCellCenterY(textLayout, baseline, centerY),
           tabularTextStyle(),
           {
             subtype: "tabular-text",
@@ -670,63 +673,7 @@ function tabularContentAnchorX(align, left, width, itemWidth) {
   return left + width / 2;
 }
 
-function tabularTextWidthCm(text) {
-  const source = String(text || "").trim();
-  if (/^\$[\s\S]*\$$/.test(source)) {
-    const formula = estimateFormulaBox(source, 1);
-    if (Number.isFinite(formula?.width) && formula.width > 0) return formula.width;
-  }
-  return texTextWidthCm(source);
-}
-
-function tabularCellTextLayout(text) {
-  const source = String(text || "").trim();
-  const decimal = source.match(/^\\tikzkitdecimal\s*\{([^{}]*)\}\s*\{([^{}]*)\}$/);
-  if (decimal) return tabularPairedTextLayout(source, "decimal", decimal[1], decimal[2]);
-  const scientific = source.match(/^\\tikzkitscialign\s*\{([^{}]*)\}\s*\{(-?\d*)\}$/);
-  if (scientific) {
-    const exponent = scientific[2];
-    return tabularPairedTextLayout(
-      source,
-      "scientific",
-      `$${scientific[1]}$`,
-      exponent ? `$\\cdot 10^{${exponent}}$` : ""
-    );
-  }
-  return { text: source, width: source ? tabularTextWidthCm(source) : 0, alignment: null };
-}
-
-function tabularPairedTextLayout(source, alignment, left, right) {
-  // A scientific cell has been deliberately split at TeX's exponent marker.
-  // Formula-box padding belongs around the combined cell, not around both
-  // fragments; otherwise the tabular's r@{}l-equivalent column grows twice.
-  const width = alignment === "scientific" ? tabularScientificFragmentWidthCm : tabularTextWidthCm;
-  const leftWidth = width(left);
-  const rightWidth = width(right);
-  return {
-    text: source,
-    width: leftWidth + rightWidth,
-    alignment,
-    left,
-    right,
-    leftWidth,
-    rightWidth
-  };
-}
-
-function tabularScientificFragmentWidthCm(text) {
-  const source = String(text || "").trim();
-  if (/^\$[\s\S]*\$$/.test(source)) {
-    const formula = estimateFormulaBox(source, {
-      minWidth: 0,
-      widthPadding: TABULAR_SCIENTIFIC_FRAGMENT_PADDING
-    });
-    if (Number.isFinite(formula?.width) && formula.width > 0) return formula.width;
-  }
-  return texTextWidthCm(source);
-}
-
-function tabularTextAnchorX(align, left, width, textWidth) {
+function tabularTextAnchorX(align, left, width) {
   if (align === "l") return left;
   if (align === "r") return left + width;
   return left + width / 2;
