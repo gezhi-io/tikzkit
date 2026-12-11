@@ -93,16 +93,16 @@ test("renders blackboard bold letters and digits in math fallback", () => {
   assert.equal(mathFallbackText(String.raw`\mathbb{CNPQZab01}`), "ℂℕℙℚℤ𝕒𝕓𝟘𝟙");
 });
 
-test("renders grouped superscripts on blackboard bold atoms", () => {
+test("renders grouped superscripts on blackboard bold atoms in the SVG fallback", () => {
   const svg = renderSvg(
     {
-      items: [{ type: "textNode", x: 0, y: 0, text: String.raw`$I \in \mathbb{R}^{7 \times 7}$`, style: { fill: "black" } }],
+      items: [{ type: "textNode", x: 0, y: 0, text: String.raw`$I \in \mathbb{r}^{7 \times 7}$`, style: { fill: "black" } }],
       coordinates: {}
     },
     { mathRenderer: "svg-text" }
   );
 
-  assert.match(svg, /<tspan>ℝ<\/tspan><tspan[^>]+baseline-shift="super"[^>]*>7 × 7<\/tspan>/);
+  assert.match(svg, /<tspan>𝕣<\/tspan><tspan[^>]+baseline-shift="super"[^>]*>7 × 7<\/tspan>/);
   assert.doesNotMatch(svg, /\^7/);
 });
 

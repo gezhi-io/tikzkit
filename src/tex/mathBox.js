@@ -242,6 +242,12 @@ function build(node, ctx) {
     case "mclass": return { ...list(node.body, ctx), atom: node.mclass.slice(1), character: false };
     case "font":
       if (node.font === "mathit") return italicMathWord(node.body, ctx);
+      if (node.font === "mathbb") {
+        const letters = node.body.type === "ordgroup" ? node.body.body : [node.body];
+        if (!letters.every(n => n.type === "mathord" && /^[A-Z]$/.test(n.text))) return unsupported();
+        // AMSb is an upright symbol alphabet in both normal and bold math.
+        return build(node.body, { ...ctx, textFace: "MSBM" });
+      }
       if (!["mathrm", "mathnormal", "mathbf", "boldsymbol", "mathcal"].includes(node.font)) return unsupported();
       if (node.font === "boldsymbol") return { ...build(node.body, { ...ctx, bold: true }), character: false };
       return build(node.body, { ...ctx, calligraphic: node.font === "mathcal",
@@ -411,6 +417,7 @@ function matrix(node, ctx) {
 
 function singleAccentCharacter(node, ctx) {
   if (node.type === "ordgroup" && node.body.length === 1) return singleAccentCharacter(node.body[0], ctx);
+  if (node.type === "font" && node.font === "mathbb" && node.body.type === "mathord") return build(node, ctx);
   if (node.type === "font" && ["mathrm", "mathbf", "mathnormal"].includes(node.font)) {
     return singleAccentCharacter(node.body, { ...ctx,
       roman: node.font === "mathbf" ? "bold" : node.font === "mathrm" });

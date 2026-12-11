@@ -1,32 +1,49 @@
 import { englishHyphenationPoints } from "./hyphenation.js";
 
+// CM shapes -- and --- before TeX appends the empty discretionary after
+// the glyph. At a following space the ordinary glue break already suffices.
+export function* explicitHyphenOffsets(token, following) {
+  if (/[\\{}]/.test(token)) return;
+  for (const match of token.matchAll(/-{1,3}/g)) {
+    const end = match.index + match[0].length;
+    if (end < token.length || (following && following !== " ")) yield end;
+  }
+}
+
 // Minimum-demerit paragraph breaking with the local LaTeX minipage settings.
 // Math is an indivisible inline box here; unsupported material is rejected by
 // measure instead of silently disappearing. This is not a general TeX engine.
 export function breakNativeParagraph(source, width, measure, options = {}) {
   const text = source.trim().replace(/\s+/g, " ");
   if (!text || text.length > 4096) return null;
-  const breaks = [{ end: 0, next: 0, hyphen: false }];
+  const breaks = [{ end: 0, next: 0 }];
   let math = false;
-  for (let i = 0; i < text.length;) {
-    if (text[i] === "$") { math = !math; i++; continue; }
-    if (math) { i++; continue; }
-    if (text[i] === " ") { breaks.push({ end: i, next: i + 1, hyphen: false }); i++; continue; }
-    const word = text.slice(i).match(/^[A-Za-z]+/)?.[0];
-    if (word) {
-      if (options.hyphenate !== false) for (const offset of englishHyphenationPoints(word)) {
-        breaks.push({ end: i + offset, next: i + offset, hyphen: true });
+  for (const { 0: token, index: i } of text.matchAll(/\$| |[^ $]+/g)) {
+    if (token === "$") { math = !math; continue; }
+    if (math) continue;
+    if (token === " ") breaks.push({ end: i, next: i + 1 });
+    else if (options.hasHyphenChar !== false) {
+      if (token.includes("-")) {
+        for (const offset of explicitHyphenOffsets(token, text[i + token.length])) {
+          breaks.push({ end: i + offset, next: i + offset, hyphen: "explicit" });
+        }
+      } else if (options.hyphenate !== false) {
+        for (const letters of token.matchAll(/[A-Za-z]+/g)) {
+          for (const offset of englishHyphenationPoints(letters[0])) {
+            const end = i + letters.index + offset;
+            breaks.push({ end, next: end, hyphen: "automatic" });
+          }
+        }
       }
-      i += word.length;
-    } else i++;
+    }
   }
   if (math || breaks.length > 512) return null;
-  breaks.push({ end: text.length, next: text.length, hyphen: false });
+  breaks.push({ end: text.length, next: text.length });
   const measured = new Map();
   const candidate = (start, end) => {
     const key = `${start}:${end}`;
     if (!measured.has(key)) {
-      const line = text.slice(breaks[start].next, breaks[end].end) + (breaks[end].hyphen ? "-" : "");
+      const line = text.slice(breaks[start].next, breaks[end].end) + (breaks[end].hyphen === "automatic" ? "-" : "");
       measured.set(key, { line, box: measure(line) });
     }
     return measured.get(key);
@@ -41,7 +58,7 @@ export function breakMeasuredParagraph(breaks, width, candidate, options = {}) {
     const states = breaks.map(() => new Map());
     states[0].set(2, { cost: 0, fitness: 2, lines: [] });
     for (let end = 1; end < breaks.length; end++) {
-      if (!hyphenate && breaks[end].hyphen) continue;
+      if (!hyphenate && breaks[end].hyphen === "automatic") continue;
       const last = end === breaks.length - 1;
       for (let start = end - 1; start >= 0; start--) {
         if (!states[start].size) continue;
@@ -56,7 +73,7 @@ export function breakMeasuredParagraph(breaks, width, candidate, options = {}) {
         for (const previous of states[start].values()) {
           const cost = previous.cost + (10 + badness) ** 2 + (breaks[end].penalty ?? (breaks[end].hyphen ? 50 : 0)) ** 2
             + (Math.abs(fitness - previous.fitness) > 1 ? 10000 : 0)
-            + (breaks[start].hyphen ? last ? 5000 : breaks[end].hyphen ? 10000 : 0 : 0);
+            + (breaks[start].hyphen ? last ? (options.finalHyphenDemerits ?? 5000) : breaks[end].hyphen ? 10000 : 0 : 0);
           if (cost <= (states[end].get(fitness)?.cost ?? Infinity)) {
             states[end].set(fitness, { cost, fitness, lines: [...previous.lines, line] });
           }

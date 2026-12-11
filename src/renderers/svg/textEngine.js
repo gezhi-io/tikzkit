@@ -367,6 +367,8 @@ function textEngineFont(request = {}) {
     style: requested.style || request.fontStyle || "normal",
     variant: requested.variant || "normal",
     mathStyle: requested.mathStyle || "text",
+    ...(requested.paragraphSetup ? { paragraphSetup: requested.paragraphSetup } : {}),
+    ...(requested.mathExtension ? { mathExtension: requested.mathExtension } : {}),
     mathVersion: requested.mathVersion === "bold" || requested.mathVersion === "sans"
       ? requested.mathVersion
       : "normal",

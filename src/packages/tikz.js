@@ -189,3 +189,8 @@ texPackage.features.push("Fixed and interval x/y bars, signed widths, offsets an
 texPackage.implementedBy += " + src/pgf/barPlot.js:barPlotCommands";
 texPackage.localSourceReviewedLatest += "; tikz.code.tex:1243-1246; pgflibraryplothandlers.code.tex:292-607 (baselines, dimensions, interval accumulation); pgfcorepathconstruct.code.tex:1039-1079 (signed PDF and transformed rectangles)";
 texPackage.registryNoteSuffixLatest += " Fixed and interval bars now construct signed rectangles from the configured baseline. The final interval boundary remains available to markers but is not painted as a bar. Native traces, browser comparison and limits: docs/qa/2026-11-26-bar-plots.md.";
+
+texPackage.features.push("Leading body size switches and printed-hyphen breaks in supported fixed-width node paragraphs");
+texPackage.implementedBy += " + src/tikz/textMetrics.js:layoutNativeScopedParagraph + src/tex/sizeDeclaredParagraph.js + src/tex/paragraphBox.js + src/tex/paragraphBreaking.js:explicitHyphenOffsets";
+texPackage.localSourceReviewedLatest += "; tikz.code.tex:1142-1150,3882-3893,3923-3929 (centered skips, font before alignment, body group before endminipage); latex.ltx:497,16329-16331 (explicit-hyphen penalty and closing paragraph); TeXbyTopic.tex:12117-12124 (empty discretionary after a printed hyphen)";
+texPackage.registryNoteSuffixLatest += " In the fixed-width convolution captions, a leading body size switch changes the glyph size but retains the alignment's word and side skips; the final paragraph uses the enclosing baseline skip. A printed hyphen permits a first-pass break after the glyph without adding another hyphen. This does not cover arbitrary minipage content or standalone page spacing. See docs/qa/2026-12-10-sized-node-paragraphs.md.";

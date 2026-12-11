@@ -9,6 +9,7 @@ import { TIKZ_UNIT } from "../../tikz/metrics.js";
 import { imagePlaceholderScale } from "./imagePlaceholders.js";
 import { estimateMathBox, mathStyleScale, measureMathBoxPt } from "./mathNode.js";
 import { estimatePlainTextRenderBounds, nativePlainTextBox } from "./plainTextNode.js";
+import { nativeInlineMathParagraphBox } from "./paragraphText.js";
 import { estimateRichTextRenderBounds } from "./richTextNode.js";
 import { fitFontSizeToBox } from "./textFit.js";
 import { formatTextLine, hasInlineMath } from "./textLineContent.js";
@@ -168,7 +169,10 @@ export function computeSvgBounds(items, options = {}) {
         continue;
       }
       const math = parseMathText(normalized.text);
-      if (math) {
+      const paragraph = nativeInlineMathParagraphBox(item, normalized, math);
+      if (paragraph) {
+        includeTextRenderBounds(item, paragraph.width / 28.4527559, (paragraph.height + paragraph.depth) / 28.4527559, include);
+      } else if (math) {
         const mathVersion = item?.font?.mathVersion === "bold" ? "bold" : "normal";
         const contentScale = (normalized.scale || 1) * (math.scale || 1) * textFontScale(item, math);
         const scale = contentScale * mathStyleScale(math.tex, 10 * contentScale);

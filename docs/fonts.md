@@ -67,7 +67,7 @@ URLs reduce SVG duplication, not the library's JavaScript download size.
 | Native formula boxes | CMR/CMMI/CMSY and CMBX/CMMIB/CMBSY optical Type 1 designs selected by local NFSS rules, plus original TFM metrics |
 | Native radicals and delimiters | CMEX7/8/9/10 Type 1 glyph chains and assembly recipes |
 | `\mathcal` | CMSY / CMBSY Type 1 |
-| `\mathbb` capitals | MSBM10 Type 1; remaining symbols use LM Math |
+| `\mathbb` capitals | MSBM5 / MSBM7 / MSBM10 Type 1 with the original TFM metrics; selected by `umsb.fd` even inside a superscript |
 | `\mathfrak` | Euler EUFM / EUFB Type 1 |
 
 `web/fonts/manifest.json` records each source path relative to `TEXMFDIST`, its
@@ -94,7 +94,7 @@ HTML math and the `svg-text` fallback are different painting paths; the fallback
 cannot reproduce every formula. A font loading successfully is not proof of
 pixel-identical LaTeX output.
 
-The generated manifest contains 93 faces. Coverage checks find six unfilled
+The generated manifest contains 95 faces. Coverage checks find six unfilled
 layout slots: Main U+23B0/U+23B1 (small moustaches), AMS U+21E0/U+21E2 (dashed
 arrows), and Fraktur-Bold U+E300/U+E307 (private-use alternates). These are
 recorded as missing, not supplied from another font distribution. In particular,
@@ -156,6 +156,9 @@ See the [font-selection review](qa/2026-10-21-font-selection.md),
 The [scoped-font review](qa/2026-10-25-scoped-fonts-failures.md) and
 [polar/timeline follow-up](qa/2026-10-25-polar-timeline.md) cover the added
 CMTT and CMSS faces, paragraph glue, font restoration and browser comparisons.
+The [convolution caption comparison](qa/2026-12-10-sized-node-paragraphs.md)
+shows MSBM capitals, explicit hyphen breaks and math spacing inside a fixed-width
+node. Lowercase letters and digits in `\mathbb` remain on the fallback path.
 
 The new subset covers ordinary `\frac`, `\dfrac`, `\tfrac`, `_`, `^`, nested
 scripts, grouped colors, roman subscripts, and named operators inside these

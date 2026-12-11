@@ -23,6 +23,7 @@ export function nativeMathFont(role, size) {
   const design = role === "CMTT" ? (size < 9 ? 8 : size < 10 ? 9 : size < 12 ? 10 : 12)
     : role === "CMSS" ? (size < 9 ? 8 : size < 10 ? 9 : size < 12 ? 10 : size < 17 ? 12 : 17)
     : role === "CMSSBX" ? 10
+    : role === "MSBM" ? (size < 6 ? 5 : size < 8 ? 7 : 10) // amsfonts/umsb.fd
     : role === "CMEX" ? (size < 8 ? 7 : size < 10 ? size : 10)
     : size <= 10 ? size : role === "CMR" ? (size < 12 ? 10 : size < 17 ? 12 : 17)
     : ["CMMI", "CMBX"].includes(role) ? (size < 12 ? 10 : 12) : 10;

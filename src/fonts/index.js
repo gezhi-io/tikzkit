@@ -27,7 +27,7 @@ export function fontStyleSheet(options = {}) {
 
 export function fontFamiliesInMarkup(markup = "") {
   const source = String(markup);
-  const families = new Set(source.match(/TikZKit(?:CM\w+|Math_\w+|Heros)/g) || []);
+  const families = new Set(source.match(/TikZKit(?:CM\w+|MSBM[57]\b|Math_\w+|Heros)/g) || []);
   const classGroups = [...source.matchAll(/\sclass\s*=\s*(?:"([^"]*)"|'([^']*)')/g)]
     .map((match) => (match[1] ?? match[2]).split(/\s+/));
   const classes = new Set(classGroups.flat());

@@ -1,7 +1,7 @@
 """Extract CM math boxes and optical outlines from the installed MacTeX files."""
 import json
 import struct
-from fontTools import agl, t1Lib
+from fontTools import agl, subset, t1Lib
 from fontTools.tfmLib import TFM
 from fontTools.ttLib import TTFont
 
@@ -70,7 +70,9 @@ def build(tex, root, temporary, optical, emit, digest, metrics_only=False):
         for role, basename in (("CMR", "cmr"), ("CMMI", "cmmi"), ("CMSY", "cmsy"),
                                ("CMBX", "cmbx"), ("CMMIB", "cmmib"), ("CMBSY", "cmbsy"),
                                ("CMTT", "cmtt"), ("CMTI", "cmti"),
-                               ("CMSS", "cmss"), ("CMSSBX", "cmssbx")):
+                               ("CMSS", "cmss"), ("CMSSBX", "cmssbx"), ("MSBM", "msbm")):
+            if role == "MSBM" and size not in (5, 7, 10):
+                continue
             if role == "CMSS" and size not in (8, 9, 10, 12, 17):
                 continue
             if role == "CMSSBX" and size != 10:
@@ -84,22 +86,35 @@ def build(tex, root, temporary, optical, emit, digest, metrics_only=False):
             if size == 17 and role not in ("CMR", "CMSS"):
                 continue
             extra = size < 10 and role in ("CMMIB", "CMBSY")
-            source = tex / f"fonts/type1/public/amsfonts/{'cmextra' if extra else 'cm'}/{basename}{size}.pfb"
-            tfm_path = tex / f"fonts/tfm/public/{'amsfonts/cmextra' if extra else 'cm'}/{basename}{size}.tfm"
+            directory = "symbols" if role == "MSBM" else "cmextra" if extra else "cm"
+            source = tex / f"fonts/type1/public/amsfonts/{directory}/{basename}{size}.pfb"
+            tfm_dir = "cm" if directory == "cm" else f"amsfonts/{directory}"
+            tfm_path = tex / f"fonts/tfm/public/{tfm_dir}/{basename}{size}.tfm"
             font = t1Lib.T1Font(str(source))
             font.parse()
-            mapping = character_map(font.font["Encoding"], role)
+            encoding = font.font["Encoding"]
+            # amsfonts' mathbb capitals occupy ASCII slots; the other MSBM
+            # slots are unrelated symbols, not a lowercase or digit alphabet.
+            mapping = ({chr(i): (i, encoding[i]) for i in range(65, 91)} if role == "MSBM"
+                       else character_map(encoding, role))
             tfm = TFM(str(tfm_path))
             first_match_programs(tfm)
-            family = f"TikZKit{role}{size}"
+            # The packaged KaTeX capital subset is already the MSBM10 face.
+            reuse_caps = role == "MSBM" and size == 10
+            family = "TikZKitMath_AMSCaps" if reuse_caps else f"TikZKit{role}{size}"
             italic = role in ("CMMI", "CMMIB", "CMTI")
             bold = role in ("CMBX", "CMMIB", "CMBSY", "CMSSBX")
             style = ("BoldItalic" if italic else "Bold") if bold else ("Italic" if italic else "Regular")
-            if not metrics_only and role not in ("CMR", "CMBX"):
+            if not metrics_only and role not in ("CMR", "CMBX") and not reuse_caps:
                 converted = temporary / "math.otf"
                 optical.convert_type1_to_otf(source, converted, family, style_name=style,
                     character_map={ord(char): name for char, (_, name) in mapping.items()})
-                emit(TTFont(converted), source, family, style, "OFL-AMSFonts.txt")
+                outline = TTFont(converted)
+                if role == "MSBM":
+                    caps = subset.Subsetter()
+                    caps.populate(unicodes=range(65, 91))
+                    caps.subset(outline)
+                emit(outline, source, family, style, "OFL-AMSFonts.txt")
             records[f"{role}{size}"] = {
                 "family": family, "style": "italic" if italic else "normal", "weight": 700 if bold else 400,
                 "parameters": tfm.fontdimens,

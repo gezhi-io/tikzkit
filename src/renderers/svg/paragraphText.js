@@ -6,6 +6,13 @@ import { textFontScale, textLineStyles, wrapStyledSvgTextLines } from "./textLay
 
 const TEX_PT_PER_CM = 28.4527559;
 
+// A lone inline formula in a fixed-width node is still a paragraph: the
+// glue around its relations participates in the node's horizontal alignment.
+export function nativeInlineMathParagraphBox(item, normalized, math) {
+  if (!math || math.displayMode || !(item.wrapWidth > 0) || item.textWrapMode === "flush") return null;
+  return nativeWrappedParagraphBox(item, normalized);
+}
+
 export function nativeWrappedParagraphBox(item, normalized) {
   if (!(item.wrapWidth > 0) || item.fitBox || normalized.displayMathSequence ||
       (item.style?.textWidthScaleExplicit && Number(item.style.textWidthScale) !== 1)) return null;

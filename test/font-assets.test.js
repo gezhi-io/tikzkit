@@ -211,6 +211,17 @@ function woffCodepoints(bytes) {
   return result;
 }
 
+test("MSBM optical subsets package only capitals from the licensed AMS Type 1 designs", async () => {
+  const capitals = Array.from({ length: 26 }, (_, index) => 65 + index);
+  for (const [size, family] of [[5, "TikZKitMSBM5"], [7, "TikZKitMSBM7"], [10, "TikZKitMath_AMSCaps"]]) {
+    const face = fontManifest.find(font => font.family === family);
+    assert.equal(face.source, `fonts/type1/public/amsfonts/symbols/msbm${size}.pfb`);
+    assert.equal(face.license, "OFL-AMSFonts.txt");
+    const bytes = await readFile(new URL(`../web/fonts/${face.file}`, import.meta.url));
+    assert.deepEqual([...woffCodepoints(bytes)].sort((a, b) => a - b), capitals);
+  }
+});
+
 test("math private-use slots contain documented native TeX glyphs", async () => {
   const required = {
     "Math-Italic": [0xe131, 0xe237],

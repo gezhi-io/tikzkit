@@ -15,6 +15,7 @@ import { layoutNativeMath, scaleNativeMathBox } from "../tex/mathBox.js";
 import { layoutNativeText, layoutNativeTextRun, nativeTypewriterFont, nativeSansFont } from "../tex/textBox.js";
 import { nativeBaselineSkip, nativeMathFont } from "../tex/mathFonts.js";
 import { layoutNativeParagraph, nativeParagraphLines, layoutNativeMixedParagraph } from "../tex/paragraphBox.js";
+import { sizeDeclaredParagraph } from "../tex/sizeDeclaredParagraph.js";
 import { wrapNativeTextFirstPass } from "./textWrapping.js";
 
 const TEX_PT_PER_CM = 28.45274;
@@ -572,6 +573,19 @@ export function layoutNativeScopedParagraph(normalized, font, widthPt, alignment
   }
   if (!["left", "center", "right"].includes(alignment) ||
       normalized.inlineNodes?.length || !(widthPt > 0)) return null;
+  const setupQuad = fixedSpacing ? paragraphFontQuad(font.paragraphSetup || font) : 0;
+  if (!Number.isFinite(setupQuad)) return null;
+  // LaTeX raggedright keeps parfillskip; raggedleft and TikZ text centered
+  // clear it. On those last lines, math glue shares the finite side stretch.
+  const skips = {
+    backgroundStretch: (alignment === "center" ? 4 : 2) * setupQuad,
+    lastLineStretch: fixedSpacing ? alignment === "left" : alignment !== "center",
+    finalHyphenDemerits: alignment === "center" ? 5000 : 0
+  };
+  if (font.paragraphSetup && fixedSpacing) {
+    const box = sizeDeclaredParagraph(normalized.raw, font, widthPt, alignment, setupQuad, skips);
+    if (box) return box;
+  }
   // Unlike halign rows, paragraph line breaks do not close a font group.
   // Cross-row declarations require a stateful paragraph breaker; do not
   // incorrectly reset them by treating independent lines as scoped hboxes.
@@ -589,26 +603,15 @@ export function layoutNativeScopedParagraph(normalized, font, widthPt, alignment
   // TikZ text centered/ragged installs .3333em spaceskip and .5em
   // xspaceskip before the body. Badly centered/ragged leaves font glue alone.
   if (fixedSpacing) {
-    const size = Number(font.sizePt) || 10;
-    const bold = ["bold", "700"].includes(String(font.weight)) || /^TikZKitCMBX/.test(font.family || "");
-    const role = nativeTypewriterFont(font) ? "CMTT" : nativeSansFont(font)
-      ? bold ? "CMSSBX" : "CMSS" : bold ? "CMBX" : "CMR";
-    const quad = nativeMathFont(role, size)?.parameters.QUAD * size;
-    if (!Number.isFinite(quad)) return null;
-    font = { ...font, spaceSkipPt: .3333 * quad, extraSpaceSkipPt: .5 * quad };
+    font = { ...font, spaceSkipPt: .3333 * setupQuad, extraSpaceSkipPt: .5 * setupQuad };
   }
   // Ragged paragraphs use finite left/right skip glue (2em per side),
   // not greedy character wrapping. Keep this shared with node measurement.
   const lines = fixedSpacing && normalized.lines?.length === 1
-    ? nativeParagraphLines(normalized.raw, font, widthPt, {
-      backgroundStretch: (alignment === "center" ? 4 : 2) * Number(font.sizePt || 10),
-      lastLineStretch: alignment !== "center"
-    }) : null;
-  const box = lines ? layoutNativeParagraph(lines, font, widthPt, alignment)
-    : normalized.lines?.length === 1 && layoutNativeMixedParagraph(normalized.raw, font, widthPt, alignment, {
-      backgroundStretch: fixedSpacing ? (alignment === "center" ? 4 : 2) * Number(font.sizePt || 10) : 0,
-      lastLineStretch: alignment !== "center"
-    }) || layoutMultilineTeXText(normalized, font, alignment);
+    ? nativeParagraphLines(normalized.raw, font, widthPt, skips) : null;
+  const box = lines ? layoutNativeParagraph(lines, font, widthPt, alignment, skips)
+    : normalized.lines?.length === 1 && layoutNativeMixedParagraph(normalized.raw, font, widthPt, alignment, skips)
+      || layoutMultilineTeXText(normalized, font, alignment);
   if (!box || box.width > widthPt) return null;
   // Explicit short rows need no reflow. TikZ's text-width minipage is a vtop:
   // its baseline is the first row, unlike an aligned node's last-row baseline.
@@ -616,6 +619,14 @@ export function layoutNativeScopedParagraph(normalized, font, widthPt, alignment
   const dy = box.rows.at(-1).baseline;
   return { ...box, width: widthPt, height: box.height - dy, depth: box.depth + dy,
     items: box.items.map(glyph => ({ ...glyph, x: glyph.x + dx, y: glyph.y + dy })) };
+}
+
+function paragraphFontQuad(font) {
+  const size = Number(font.sizePt) || 10;
+  const bold = ["bold", "700"].includes(String(font.weight)) || /^TikZKitCMBX/.test(font.family || "");
+  const role = nativeTypewriterFont(font) ? "CMTT" : nativeSansFont(font)
+    ? bold ? "CMSSBX" : "CMSS" : bold ? "CMBX" : "CMR";
+  return nativeMathFont(role, size)?.parameters.QUAD * size;
 }
 
 export function estimateFormulaBox(tex, options = {}) {

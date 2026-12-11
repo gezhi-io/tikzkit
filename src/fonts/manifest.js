@@ -397,6 +397,17 @@ export const fontManifest = [
     "license": "OFL-AMSFonts.txt"
   },
   {
+    "family": "TikZKitMSBM5",
+    "style": "normal",
+    "weight": 400,
+    "file": "TikZKitMSBM5-Regular.woff",
+    "format": "woff",
+    "source": "fonts/type1/public/amsfonts/symbols/msbm5.pfb",
+    "sourceSha256": "4504066336bdfacd4a5ef1abfe80b8447ed712057ec6f66962eab31eb43a93de",
+    "sha256": "c2616a9f650b9e1abc4c2cdcd70a5aed9a46ac0f760793e53fe9b7bf23561fbd",
+    "license": "OFL-AMSFonts.txt"
+  },
+  {
     "family": "TikZKitCMMI6",
     "style": "italic",
     "weight": 400,
@@ -482,6 +493,17 @@ export const fontManifest = [
     "source": "fonts/type1/public/amsfonts/cmextra/cmbsy7.pfb",
     "sourceSha256": "643914e3072b41564a8e39fbeaa7b9c9c795d71841ce749194c5df2e5bd440d0",
     "sha256": "a22007035855e91347c8d4d35a8ded53efa98a3c3eec9bd33a60ec6e5d1cad71",
+    "license": "OFL-AMSFonts.txt"
+  },
+  {
+    "family": "TikZKitMSBM7",
+    "style": "normal",
+    "weight": 400,
+    "file": "TikZKitMSBM7-Regular.woff",
+    "format": "woff",
+    "source": "fonts/type1/public/amsfonts/symbols/msbm7.pfb",
+    "sourceSha256": "bd86d36def0f2d226cf773a195a88f88e424759f3ddaaf654de2ae670906734e",
+    "sha256": "f004957f8732a32bb2bbe02f275628e795036a5d7d8f0acc91829d36ed12d0bf",
     "license": "OFL-AMSFonts.txt"
   },
   {

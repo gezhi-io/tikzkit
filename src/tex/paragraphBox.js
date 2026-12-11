@@ -1,13 +1,13 @@
 import { nativeBaselineSkip, nativeMathFont } from "./mathFonts.js";
 import { layoutNativeMath } from "./mathBox.js";
 import { layoutNativeText, layoutNativeTextRun, nativeTypewriterFont, nativeSansFont } from "./textBox.js";
-import { breakNativeParagraph, breakMeasuredParagraph } from "./paragraphBreaking.js";
+import { breakNativeParagraph, breakMeasuredParagraph, explicitHyphenOffsets } from "./paragraphBreaking.js";
 import { nativeSpaceFactor } from "./textSpacing.js";
 
 export function nativeParagraphLines(source, font, widthPt, options = {}) {
   const size = Number(font.sizePt) || 10;
   return breakNativeParagraph(source, widthPt, line => paragraphLine(line, font, widthPt, false, false),
-    { ...options, emergencyStretch: 3 * size });
+    { ...options, hasHyphenChar: !nativeTypewriterFont(font), emergencyStretch: 3 * size });
 }
 
 // Pack already-broken lines as TeX hboxes in a vbox. Line breaking is a
@@ -16,10 +16,13 @@ export function layoutNativeParagraph(lines, font, widthPt, alignment = "justify
   const size = Number(font.sizePt) || 10;
   const baselineSkip = Number(font.baselineSkipPt) || nativeBaselineSkip(size);
   if (!lines.length || !(widthPt > 0) || !(baselineSkip > 0)) return null;
-  const boxes = lines.map((line, i) => Array.isArray(line)
-    ? packParagraphPieces(line, widthPt, alignment === "justify" && i < lines.length - 1, true,
-      i < lines.length - 1 || options.lastLineStretch === false ? options.backgroundStretch || 0 : 0)
-    : paragraphLine(line, font, widthPt, alignment === "justify" && i < lines.length - 1));
+  const boxes = lines.map((line, i) => {
+    const last = i === lines.length - 1;
+    const justify = alignment === "justify" && !last;
+    const stretch = !last || options.lastLineStretch === false ? options.backgroundStretch || 0 : 0;
+    return Array.isArray(line) ? packParagraphPieces(line, widthPt, justify, true, stretch)
+      : paragraphLine(line, font, widthPt, justify, true, stretch);
+  });
   if (boxes.some(box => !box)) return null;
   const rows = [];
   let baseline = 0;
@@ -40,7 +43,7 @@ export function layoutNativeParagraph(lines, font, widthPt, alignment = "justify
   };
 }
 
-function paragraphLine(source, font, widthPt, justify, pack = true) {
+function paragraphLine(source, font, widthPt, justify, pack = true, backgroundStretch = 0) {
   if (!layoutNativeText(" ", font)) return null;
   const size = Number(font.sizePt) || 10;
   const parameters = paragraphFontMetrics(font, size).parameters;
@@ -77,7 +80,7 @@ function paragraphLine(source, font, widthPt, justify, pack = true) {
       }
     }
   }
-  return packParagraphPieces(pieces, widthPt, justify, pack);
+  return packParagraphPieces(pieces, widthPt, justify, pack, backgroundStretch);
 }
 
 function packParagraphPieces(pieces, widthPt, justify, pack = true, backgroundStretch = 0) {
@@ -133,7 +136,7 @@ export function layoutNativeMixedParagraph(source, font, widthPt, alignment, opt
       }
       spaceFactor = 1000;
     } else {
-      for (const token of part.match(/\s+|\S+/g) || []) {
+      for (const { 0: token, index: offset } of part.matchAll(/\s+|\S+/g)) {
         if (/^\s/.test(token)) {
           breaks.push({ end: pieces.length, next: pieces.length + 1 });
           const fixed = Number.isFinite(font.spaceSkipPt), p = metrics.parameters;
@@ -143,14 +146,22 @@ export function layoutNativeMixedParagraph(source, font, widthPt, alignment, opt
             stretch: fixed ? 0 : size * p.STRETCH * spaceFactor / 1000,
             shrink: fixed ? 0 : size * p.SHRINK * 1000 / spaceFactor, glue: true });
         } else {
-          const box = layoutNativeTextRun({ raw: token, text: token }, font);
-          if (!box) return null;
-          pieces.push(box);
+          const following = part[offset + token.length] ?? (index + 1 < parts.length ? "$" : "");
+          const offsets = nativeTypewriterFont(font) ? [] : [...explicitHyphenOffsets(token, following)];
+          for (let i = 0; i <= offsets.length; i++) {
+            const raw = token.slice(offsets[i - 1] ?? 0, offsets[i]);
+            if (!raw) continue;
+            const box = layoutNativeTextRun({ raw, text: raw }, font);
+            if (!box) return null;
+            pieces.push(box);
+            if (i < offsets.length) breaks.push({ end: pieces.length, next: pieces.length, hyphen: "explicit" });
+          }
           for (const char of token.replace(/\\[,!:;]/g, "")) spaceFactor = nativeSpaceFactor(spaceFactor, char);
         }
       }
     }
   }
+  if (breaks.length > 512) return null;
   breaks.push({ end: pieces.length, next: pieces.length });
   const cache = new Map();
   const lines = breakMeasuredParagraph(breaks, widthPt, (start, end) => {

@@ -36,6 +36,8 @@ import { renderMiscOutNodeBox, renderNodeBoxWithOverlay } from "./nodeOverlays.j
 import { renderPathElement, renderPathWithShadows, renderStandaloneArrowMarker } from "./paths.js";
 import { hasRenderableFormOnlyPattern, renderFormOnlyPatternFill } from "./formOnlyPatterns.js";
 import { nativePlainTextBox, renderPlainTextNode, renderPlainTextNodeWithTextEngine } from "./plainTextNode.js";
+import { nativeInlineMathParagraphBox } from "./paragraphText.js";
+import { renderNativeMath } from "./nativeMath.js";
 import { isSvgTextEngine } from "./textEngine.js";
 import { isRectangleSplitNodeShape, renderRectangleSplitNodeBox } from "./rectangleSplitNodes.js";
 import { renderRectangleNodeBox } from "./rectangleNode.js";
@@ -205,7 +207,11 @@ function renderItemContent(item, unit, options = {}, index = 0, pageOrigin = { x
     const customText = !math && options.textEngine && !isSvgTextEngine(options.textEngine)
       ? renderPlainTextNodeWithTextEngine(item, normalized, unit, options) : "";
     let rendered;
-    if (math) {
+    const paragraph = nativeInlineMathParagraphBox(item, normalized, math);
+    if (paragraph) {
+      rendered = renderNativeMath(item, paragraph, unit, normalized.color || item.style?.fill);
+    }
+    else if (math) {
       const mathScale = (normalized.scale || 1) * (math.scale || 1);
       rendered = renderMathNode(
         item,

@@ -14035,7 +14035,7 @@ function nodeFontScale(options = {}, env = {}) {
 function resolvedTextFontSpec(text, options = {}, env = {}, geometricScale = 1) {
   const scopeFont = env.pictureOptions?.font;
   const nodeFont = Object.hasOwn(options, EXPLICIT_NODE_FONT) ? options[EXPLICIT_NODE_FONT] : options.font;
-  const resolved = resolveFontSpec({
+  const layers = {
     document: nodeDimensionFontSpec(options, env),
     // tikz.code.tex assigns \tikz@textfont, rather than appending to it.
     // A local font=\scriptsize replaces picture font=\ttfamily entirely.
@@ -14047,7 +14047,15 @@ function resolvedTextFontSpec(text, options = {}, env = {}, geometricScale = 1) 
     // first row is not the outer font used for later rows or baselineskip.
     contentCommand: !options["text width"] && nodeLineBreaksEnabled(options) && /\\\\/.test(text)
       ? null : leadingContentFontPatch(text)
-  });
+  };
+  const resolved = resolveFontSpec(layers);
+  if (options["text width"] && layers.contentCommand?.sizePt && /^\s*\\(?:Huge|huge|LARGE|Large|large|normalsize|small|footnotesize|scriptsize|tiny|fontsize)\b/.test(text)) {
+    // TikZ sets spaceskip and left/right skip before entering the body
+    // group. Its last paragraph ends after that group restores baselineskip.
+    const outer = resolveFontSpec({ ...layers, contentCommand: null });
+    resolved.paragraphSetup = { sizePt: outer.sizePt, baselineSkipPt: outer.baselineSkipPt,
+      family: outer.family, weight: outer.weight };
+  }
   return scaleResolvedFontSpec(resolved, geometricScale);
 }
 
