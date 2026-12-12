@@ -1,6 +1,7 @@
 import { evaluateMath, parseDimension } from "../engine/math.js";
 import { tokenizeTikzLikeSource } from "./lexer.js";
 import { standaloneLeadingSpace } from "./standalone-glue.js";
+import { lowerLegacyTikzStyles } from "./legacy-tikzstyle.js";
 import { expandPictureCommands, literalEnvs } from "./picture-command.js";
 import { documentDataFiles, resolveDataFile, texDataFilename } from "./data-files.js";
 import { createForeachBudget, ForeachExpansionError, FOREACH_EXPANSION_LIMIT, readForeachHeader } from "../tikz/commands/foreach.js";
@@ -116,7 +117,7 @@ export function preprocessTikzSource(source, options = {}) {
     return `${opening}\n${id}\n${closing}`;
   });
   const leadingSpace = standaloneLeadingSpace(protectedSource);
-  let expanded = protectPlotMarkLists(stripTexComments(protectedSource), extractBalanced);
+  let expanded = protectPlotMarkLists(stripTexComments(lowerLegacyTikzStyles(protectedSource)), extractBalanced);
   // `\the\numexpr` is plain e-TeX integer arithmetic and must be resolved
   // before any PGF/TikZ option or coordinate is parsed.
   expanded = expandTheNumexpr(expanded, diagnostics);
@@ -182,6 +183,8 @@ export function preprocessTikzSource(source, options = {}) {
   const tableResult = collectPgfplotstableReads(expanded);
   expanded = lowerPgfplotstableTypeset(tableResult.source, tableResult.tables);
   expanded = replacePgfplotstableReferences(expanded, tableResult.tables);
+  // Packages and user macros can emit declarations after the source pass.
+  expanded = lowerLegacyTikzStyles(expanded);
   const plotMarkDeclarations = collectPgfPlotMarkDeclarations(expanded);
   const pgfplotsRuntimeOptions = {
     ...options,
@@ -1924,10 +1927,9 @@ function parseNamedNewCommandDefinition(source, start, names) {
 
 function createPgfplotsStyleContext(source, pgfplotsSetOptions = {}) {
   const tikzsetOptions = collectTikzsetPgfplotsOptions(source);
-  const legacyTikzstyleOptions = collectLegacyTikzstylePgfplotsOptions(source);
   const tikzpictureOptions = collectTikzpicturePgfplotsOptions(source);
   const styleOptions = mergeOptionMaps(
-    mergeOptionMaps(mergeOptionMaps(pgfplotsSetOptions, tikzsetOptions), legacyTikzstyleOptions),
+    mergeOptionMaps(pgfplotsSetOptions, tikzsetOptions),
     tikzpictureOptions
   );
   return {
@@ -1938,37 +1940,6 @@ function createPgfplotsStyleContext(source, pgfplotsSetOptions = {}) {
       ...collectPgfmathDeclaredFunctions(source)
     ]
   };
-}
-
-function collectLegacyTikzstylePgfplotsOptions(source) {
-  const options = {};
-  let index = 0;
-  const command = "\\tikzstyle";
-  while (index < source.length) {
-    const start = source.indexOf(command, index);
-    if (start === -1) break;
-    let cursor = skipWhitespace(source, start + command.length);
-    const name = extractBalanced(source, cursor, "{", "}");
-    if (!name) {
-      index = start + command.length;
-      continue;
-    }
-    cursor = skipWhitespace(source, name.end);
-    if (source[cursor] !== "=") {
-      index = name.end;
-      continue;
-    }
-    cursor = skipWhitespace(source, cursor + 1);
-    const body = extractBalanced(source, cursor, "[", "]");
-    if (!body) {
-      index = cursor;
-      continue;
-    }
-    const styleName = name.content.trim();
-    if (styleName) options[`${styleName}/.style`] = body.content;
-    index = body.end;
-  }
-  return options;
 }
 
 function collectPgfmathDeclaredFunctions(source) {

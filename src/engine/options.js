@@ -149,14 +149,17 @@ export function parseStyleDeclarations(input) {
   for (const part of splitTopLevel(input, ",")) {
     const match = part.match(/^(.+?)\/\.(style|append\s+style|prefix\s+style)\s*=\s*\{([\s\S]*)\}$/);
     if (match) {
-      declarations.push({ name: match[1].trim(), mode: match[2].replace(/\s+/g, " "), options: parseOptions(match[3]) });
+      declarations.push({ name: match[1], mode: match[2].replace(/\s+/g, " "), options: parseOptions(match[3]) });
     }
   }
   return declarations;
 }
 
 function mergeStyleDefinition(existing, mode, options) {
-  if (mode === "style") return options;
+  if (mode === "style") {
+    // A replacement changes the handler, not the key's independently stored default.
+    return existing?.__tikzStyleDefault === undefined ? options : { ...options, __tikzStyleDefault: existing.__tikzStyleDefault };
+  }
   return mode === "append style" ? mergeOptionOrder({ ...existing }, options) : mergeOptionOrder({ ...options }, existing);
 }
 
@@ -173,7 +176,7 @@ export function styleDefinitionsFromOptions(rawOptions = {}, baseStyles = {}) {
   for (const [key, value] of Object.entries(rawOptions || {})) {
     const defaultMatch = String(key).match(/^(.+?)\/\.default$/);
     if (defaultMatch) {
-      const name = defaultMatch[1].trim();
+      const name = defaultMatch[1];
       const existing = styles[name] || baseStyles[name] || {};
       styles[name] = {
         ...existing,
@@ -183,7 +186,7 @@ export function styleDefinitionsFromOptions(rawOptions = {}, baseStyles = {}) {
     }
     const styleArgsMatch = String(key).match(/^(.+?)\/\.style\s+args$/);
     if (styleArgsMatch) {
-      const name = styleArgsMatch[1].trim();
+      const name = styleArgsMatch[1];
       const parsed = parseStyleArgsDefinition(value === true ? "" : String(value));
       if (!parsed) continue;
       const existing = styles[name] || baseStyles[name] || {};
@@ -196,7 +199,7 @@ export function styleDefinitionsFromOptions(rawOptions = {}, baseStyles = {}) {
     }
     const match = String(key).match(/^(.+?)\/\.(style|append\s+style|prefix\s+style)$/);
     if (!match) continue;
-    const name = match[1].trim();
+    const name = match[1];
     const mode = match[2].replace(/\s+/g, " ");
     const parsed = parseOptions(value === true ? "" : String(value));
     styles[name] = mergeStyleDefinition(styles[name] ?? baseStyles[name], mode, parsed);
@@ -1231,11 +1234,11 @@ function expandStyleOptions(rawOptions, env) {
 }
 
 function instantiateStyleOptions(styleDefinition, value) {
+  const argument = value === true ? styleDefinition.__tikzStyleDefault : value;
   if (!styleDefinition?.__tikzStyleArgsPattern) {
-    return value === true ? styleDefinition : substituteStyleArguments(styleDefinition, [value]);
+    return argument === undefined ? styleDefinition : substituteStyleArguments(styleDefinition, [argument]);
   }
-  const rawArgument = value === true || value === "" ? styleDefinition.__tikzStyleDefault || "" : String(value);
-  const args = matchStyleArguments(styleDefinition.__tikzStyleArgsPattern, rawArgument);
+  const args = matchStyleArguments(styleDefinition.__tikzStyleArgsPattern, argument ?? "");
   return substituteStyleArguments(styleDefinition.__tikzStyleOptions || {}, args);
 }
 

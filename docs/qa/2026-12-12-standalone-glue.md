@@ -65,8 +65,9 @@ the SVG children are identical: only the page viewport changes. This is a
 check of page placement, not pixel-identical PGFPlots text or surface paint.
 
 This is single-picture, default CM document layout, not a general TeX
-page builder. A T1 flowchart with three `\tikzstyle` declarations uses
-a different font space and is not covered. Custom preambles/fonts,
+page builder. The [T1 flowchart follow-up](2026-12-12-flowchart-standalone.md)
+measures the different EC Roman word space after three legacy style declarations.
+Custom preambles/fonts,
 additional printed material, multipage layout and explicit glue inside
 `varwidth` are outside this change. The extension registry catalogs packages
 and libraries, not document classes.

@@ -8,7 +8,8 @@ const FIXTURE_ROOT = new URL("./fixtures/examples/latex-examples/", import.meta.
 const MAX_BBOX_DELTA_PT = 1.5;
 
 const CASES = [
-  ["flowchart", 452.25, 210.33],
+  // Original standalone PDF MediaBox, including three T1 document spaces.
+  ["flowchart", 462.113, 210.318],
   ["knot-trefoil", 147.209, 127.753],
   ["koch-snowflake", 275.24, 329.16],
   ["landtagswahlen-in-bayern", 518.34, 217.96],

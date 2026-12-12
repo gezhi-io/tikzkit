@@ -46,6 +46,13 @@ Git revision `15edce4476`; no fixture data or target images were changed.
   SVG panel and the 384 dpi overlay were checked instead of widening tolerances
   or making the grid artificially darker.
 
+On December 12, after the standalone layout and legacy style changes, all
+eight original fixtures were selected and rendered again in Chrome at 384 dpi.
+The final SVGs matched the December 8 accepted SVGs byte-for-byte, with no
+diagnostics. The first fresh PNG capture also matched those eight saved PNGs;
+repeat captures can vary slightly in stroke antialiasing. These are regression
+checks against the verified outputs, not a claim of identical pixels to MacTeX.
+
 ## Focused regression tests
 
 Run from the repository root. With local pdfLaTeX and PyMuPDF installed, the

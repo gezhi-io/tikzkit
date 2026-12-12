@@ -50,8 +50,44 @@ test("class fontdimen2 sets the physical space and unknown document fonts are no
     const r = tikzToSvg(document(prefix, flags));
     near(r.ir.standaloneLeadingGlueCm, sp / 65536 * 2.54 / 72.27, 1e-10);
   }
-  for (const extra of ["\\usepackage{times}", "\\usepackage[T1]{fontenc}", "\\AtBeginDocument{\\sffamily}"]) {
+  for (const extra of ["\\usepackage{times}", "\\usepackage[T2A]{fontenc}", "\\AtBeginDocument{\\sffamily}"]) {
     assert.equal(tikzToSvg(document(prefix).replace("\\begin{document}", extra + "\n\\begin{document}")).ir.standaloneLeadingGlueCm, undefined);
+  }
+});
+
+test("a T1 flowchart keeps the three style terminators outside its diagram", () => {
+  const src = readFileSync(new URL("./fixtures/examples/latex-examples/flowchart.tex", import.meta.url), "utf8");
+  const control = src.replace(/(\\begin\{document\})([\s\S]*?)(\\begin\{tikzpicture\})/,
+    (_, start, styles, fig) => start + styles.replace(/\]$/gm, "]%") + fig);
+  const full = tikzToSvg(src), tight = tikzToSvg(control);
+  assert.deepEqual(full.diagnostics, []);
+  assert.deepEqual(tight.diagnostics, []);
+  // MediaBox widths of the two independently compiled, unregistered pages.
+  near(bpWidth(full.svg), 462.113, .1);
+  near(bpWidth(tight.svg), 452.152, .1);
+  near(bpWidth(full.svg) - bpWidth(tight.svg), 655200 / 65536 * 72 / 72.27, .00001);
+  assert.deepEqual(full.ir.items, tight.ir.items);
+  assert.deepEqual(full.ir.coordinates, tight.ir.coordinates);
+});
+
+test("a legacy style's final bracket owns the space, not the closing braces inside it", () => {
+  const decl = String.raw`\tikzstyle{line}[red] = [draw=#1, label={]}]`;
+  for (const [ending, spaces] of [["\n", 1], ["% no space\n", 0], [" % one space\n", 1]]) {
+    const src = document(decl + ending);
+    assert.equal(Math.round((tikzToSvg(src).ir.standaloneLeadingGlueCm || 0) * 65536 * 72.27 / 2.54), spaces * 218453);
+  }
+  const preambleOnly = document("").replace("\\begin{document}", decl + "\n\\begin{document}");
+  assert.equal(tikzToSvg(preambleOnly).ir.standaloneLeadingGlueCm, undefined);
+});
+
+test("fontenc uses the last selected encoding and the class's optical face", () => {
+  for (const [size, ot1, t1] of [[10, 218453, 218400], [11, 239206, 237931], [12, 256680, 256620]]) {
+    for (const [options, expected] of [["T1", t1], ["OT1,T1", t1], ["T1,OT1", ot1]]) {
+      const source = document("\\def\\aaa{1}\n", `[${size}pt]`)
+        .replace("\\usepackage{tikz}", `\\usepackage[${options}]{fontenc}\n\\usepackage{tikz}`);
+      const sp = Math.round(tikzToSvg(source).ir.standaloneLeadingGlueCm * 65536 * 72.27 / 2.54);
+      assert.equal(sp, expected, `${size}pt / ${options}`);
+    }
   }
 });
 
@@ -87,8 +123,9 @@ test("pdfLaTeX's outer box agrees with the calculated prefix in scaled points", 
 \makeatother`;
   const dir = mkdtempSync(join(tmpdir(), "standalone-glue-"));
   try {
-    for (const size of [10, 11, 12]) {
-      const src = document("\\newcommand{\\aaa}{7}%\n  \\tikzset{b/.style={draw}} \n\\ ", `[${size}pt]`, box);
+    for (const [size, encoding] of [10, 11, 12].flatMap(s => [[s, "OT1"], [s, "T1"]])) {
+      const src = document("\\newcommand{\\aaa}{7}%\n  \\tikzstyle{b} = [draw] \n\\ ", `[${size}pt]`, box)
+        .replace("\\usepackage{tikz}", `\\usepackage[${encoding}]{fontenc}\n\\usepackage{tikz}`);
       const jsSp = Math.round(tikzToSvg(src).ir.standaloneLeadingGlueCm * 65536 * 72.27 / 2.54);
       writeFileSync(join(dir, "probe.tex"), src.replace("\\begin{document}", () => probe + "\n\\begin{document}"));
       const log = execFileSync(process.env.QA_LATEX_ENGINE || "pdflatex",

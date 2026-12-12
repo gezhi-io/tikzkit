@@ -2,6 +2,7 @@ import { createToken, Lexer } from "chevrotain";
 import { extractBalanced } from "../shared/balanced.js";
 import { applyStyleDeclarations, codeDefinitionsFromOptions, isBareDelimiterOptionBracket, mergeOptionOrder, parseOptions, parseStyleDeclarations, parseTikzset, pictureHookKey, splitTopLevel, stripTexComments } from "../engine/options.js";
 import { preprocessTikzSource } from "./latex-shell.js";
+import { lowerLegacyTikzStyles } from "./legacy-tikzstyle.js";
 import { readForeachHeader } from "../tikz/commands/foreach.js";
 import { parsePgfPlotMarkDeclaration } from "../tikz/libraries/plotmarks.js";
 
@@ -257,7 +258,7 @@ function parseStatement(statement, diagnostics) {
     );
   }
   if (text.startsWith("\\tikzset")) return parseTikzsetStatement(text, diagnostics);
-  if (text.startsWith("\\tikzstyle")) return parseTikzstyleStatement(text);
+  if (text.startsWith("\\tikzstyle")) return unsupported("tikzstyle", text, "Malformed \\tikzstyle statement");
   if (text.startsWith("\\color")) {
     const color = parseColorDeclaration(text);
     if (color) return { type: "color", color, raw: text };
@@ -955,18 +956,6 @@ function parseTikzsetStatement(text) {
     styles: parseTikzset(body.content),
     pics: parseTikzPics(body.content),
     styleOptions: parseOptions(body.content),
-    raw: text
-  };
-}
-
-function parseTikzstyleStatement(text) {
-  const parsed = parseTikzstyleDefinition(text, 0);
-  if (!parsed) return unsupported("tikzstyle", text, "Malformed \\tikzstyle statement");
-  return {
-    type: "tikzset",
-    styles: {
-      [parsed.name]: parseOptions(parsed.options)
-    },
     raw: text
   };
 }
@@ -2321,7 +2310,7 @@ function parseCoordinateArgument(text, index) {
 }
 
 function splitStatements(body) {
-  body = String(body || "");
+  body = lowerLegacyTikzStyles(String(body || ""));
   if (body.includes("%")) body = stripTexComments(body);
   body = body.replace(/^[ \t]*\\[ \t]*$/gm, "");
   const statements = [];
@@ -2392,17 +2381,6 @@ function splitStatements(body) {
     ) {
       statements.push(current);
       current = "";
-    } else if (
-      char === "]" &&
-      paren === 0 &&
-      bracket === 0 &&
-      brace === 0 &&
-      ifnumDepth === 0 &&
-      isBracketTerminatedStatement(current) &&
-      nextNonWhitespace(body, i + 1)?.startsWith("\\")
-    ) {
-      statements.push(current);
-      current = "";
     }
   }
   if (current.trim()) statements.push(current);
@@ -2449,13 +2427,6 @@ function isBraceTerminatedStatement(statement, source, end) {
     text.startsWith("\\pgfplotstabletypeset") ||
     text.startsWith("\\tikzset")
   );
-}
-
-function isBracketTerminatedStatement(statement) {
-  const text = statement.trim();
-  if (!text.startsWith("\\tikzstyle")) return false;
-  const parsed = parseTikzstyleDefinition(text, 0);
-  return Boolean(parsed && parsed.end === text.length);
 }
 
 const FONT_SWITCH_COMMANDS = new Set([
@@ -2775,14 +2746,6 @@ function collectStyleDefinitions(source) {
         continue;
       }
     }
-    if (source.startsWith("\\tikzstyle", index)) {
-      const parsed = parseTikzstyleDefinition(source, index);
-      if (parsed) {
-        declarations.push({ name: parsed.name, mode: "style", options: parseOptions(parsed.options) });
-        index = parsed.end;
-        continue;
-      }
-    }
     index += 1;
   }
   return declarations;
@@ -2795,7 +2758,7 @@ function collectTikzsetDirectOptions(source, backgroundsLoaded) {
     if (source.startsWith("\\tikzset", index)) {
       const parsed = parseTikzsetDefinition(source, index);
       if (parsed) {
-        Object.assign(options, tikzsetDirectOptions(parsed.styleOptions));
+        Object.assign(options, tikzsetPictureOptions(parsed.styleOptions));
         index = parsed.end;
         continue;
       }
@@ -2920,8 +2883,10 @@ function parsePgfDeclarePatternFormOnlyAt(source, start) {
   };
 }
 
-function tikzsetDirectOptions(options = {}) {
-  return Object.fromEntries(Object.entries(options).filter(([key]) => !/\/\./.test(String(key))));
+function tikzsetPictureOptions(options = {}) {
+  // Defaults belong to the key independently of a style body. Install them
+  // with the picture options after the ordered preamble style edits.
+  return Object.fromEntries(Object.entries(options).filter(([key]) => !key.includes("/.") || key.endsWith("/.default")));
 }
 
 function collectCodeDefinitions(source) {
@@ -3039,33 +3004,6 @@ function parseTikzPics(input = "") {
     if (match) pics[match[1].trim()] = match[2].trim();
   }
   return pics;
-}
-
-function parseTikzstyleDefinition(source, start) {
-  let index = start + "\\tikzstyle".length;
-  index = skipWhitespace(source, index);
-  let name = null;
-  if (source[index] === "{") {
-    const parsedName = extractBalanced(source, index, "{", "}");
-    if (!parsedName) return null;
-    name = parsedName.content.trim();
-    index = parsedName.end;
-  } else {
-    const match = source.slice(index).match(/^([A-Za-z0-9_./ -]+)/);
-    if (!match) return null;
-    name = match[1].trim();
-    index += match[0].length;
-  }
-  index = skipWhitespace(source, index);
-  if (source[index] !== "=") return null;
-  index = skipWhitespace(source, index + 1);
-  const options = extractBalanced(source, index, "[", "]");
-  if (!name || !options) return null;
-  return {
-    name,
-    options: options.content,
-    end: options.end
-  };
 }
 
 function findMatchingEnvironmentEnd(source, start, begin, end) {

@@ -1,11 +1,12 @@
 import { parseOptions } from "../engine/options.js";
 import { tokenizeTikzLikeSource } from "./lexer.js";
+import { parseLegacyTikzStyle } from "./legacy-tikzstyle.js";
 import { findTopLevelPictures } from "./picture-command.js";
 
 // These packages do not replace the article class's default text font. A
 // different encoding or a begin-document hook may change fontdimen2.
 const cmPackages = new Set(["tikz", "pgf", "pgfplots", "xcolor", "color", "graphicx",
-  "amsmath", "amsfonts", "amssymb", "mathtools", "ifthen", "calc"]);
+  "amsmath", "amsfonts", "amssymb", "mathtools", "ifthen", "calc", "gensymb"]);
 
 function skipSourceTrivia(source, i) {
   while (i < source.length) {
@@ -36,39 +37,68 @@ export function standaloneLeadingSpace(source) {
   if (!/^\\end\s*\{document\}/.test(source.slice(skipSourceTrivia(source, endIndex)))) return null;
   const pre = source.slice(start + cls[0].length, beginIndex);
   const tokens = tokenizeTikzLikeSource(pre, { texTrivia: true });
-  const i = documentBodyStart(tokens);
-  if (i < 0) return null;
-  const count = countPrefixSpaces(tokens, i);
+  const preamble = documentPreamble(tokens, pre);
+  if (!preamble) return null;
+  const count = countPrefixSpaces(tokens, preamble.bodyStart, pre);
   if (!count) return null;
   const fontSizePt = options["12pt"] ? 12 : options["11pt"] ? 10.95 : 10;
-  return { count, fontSizePt };
+  return { count, fontSizePt, encoding: preamble.encoding };
 }
 
-function documentBodyStart(tokens) {
+function literalList(tokens, start, end) {
+  return tokens.slice(start + 1, end - 1).filter(t => t.type !== "comment")
+    .map(t => t.value).join("").split(",").map(s => s.trim());
+}
+
+function afterLegacyStyle(tokens, i, source) {
+  const style = parseLegacyTikzStyle(source, tokens[i].start);
+  if (!style) return -1;
+  // Stop at ']', leaving the following whitespace/comment for the TeX scanner.
+  while (i < tokens.length && tokens[i].start < style.end) i++;
+  return i;
+}
+
+function documentPreamble(tokens, source) {
+  let encoding = "OT1";
   for (let i = nextArgument(tokens, 0); i < tokens.length; i = nextArgument(tokens, i)) {
-    const cmd = tokens[i++].value;
+    const start = i, cmd = tokens[i++].value;
     i = nextArgument(tokens, i);
     if (cmd === "\\begin") {
       return tokens[i]?.value === "{" && tokens[i + 1]?.value === "document" && tokens[i + 2]?.value === "}"
-        ? i + 3 : -1;
+        ? { bodyStart: i + 3, encoding } : null;
     }
     if (cmd === "\\usepackage" || cmd === "\\RequirePackage") {
+      let options = [];
       if (tokens[i]?.value === "[") {
-        i = afterGroup(tokens, i, "[");
-        if (i < 0) return -1;
-        i = nextArgument(tokens, i);
+        const end = afterGroup(tokens, i, "[");
+        if (end < 0) return null;
+        options = literalList(tokens, i, end);
+        i = nextArgument(tokens, end);
       }
       const end = afterGroup(tokens, i, "{");
-      if (end < 0) return -1;
-      const names = tokens.slice(i + 1, end - 1).filter(t => t.type !== "comment").map(t => t.value).join("");
-      if (!names.split(",").every(name => cmPackages.has(name.trim()))) return -1;
+      if (end < 0) return null;
+      for (const name of literalList(tokens, i, end)) {
+        if (name === "fontenc") {
+          // fontenc.sty processes options in order, then selects encodingdefault.
+          if (!options.length || !options.every(o => o === "T1" || o === "OT1")) return null;
+          encoding = options.at(-1);
+        } else if (name === "babel") {
+          // Other languages may select a new script and default font family.
+          if (!options.length || !options.every(o => ["english", "german", "ngerman"].includes(o))) return null;
+        } else if (name === "inputenc") {
+          if (!options.every(o => o === "utf8" || o === "latin1")) return null;
+        } else if (!cmPackages.has(name)) return null;
+      }
       i = end;
+    } else if (cmd === "\\tikzstyle") {
+      i = afterLegacyStyle(tokens, start, source);
+      if (i < 0) return null;
     } else if (["\\usetikzlibrary", "\\usepgflibrary", "\\usepgfplotslibrary", "\\pgfplotsset", "\\tikzset"].includes(cmd)) {
       i = afterGroup(tokens, i, "{");
-      if (i < 0) return -1;
-    } else return -1; // Do not infer page metrics for an unknown preamble.
+      if (i < 0) return null;
+    } else return null; // Do not infer page metrics for an unknown preamble.
   }
-  return -1;
+  return null;
 }
 
 function nextArgument(tokens, i) {
@@ -118,7 +148,7 @@ function afterDeclaration(tokens, i, command) {
   return afterGroup(tokens, i, "{");
 }
 
-function countPrefixSpaces(tokens, i) {
+function countPrefixSpaces(tokens, i, source) {
   let count = 0, midLine = false; // standalone starts with \ignorespaces
   while (i < tokens.length) {
     const { type, value } = tokens[i++];
@@ -131,7 +161,7 @@ function countPrefixSpaces(tokens, i) {
       count++;
       midLine = false;
     } else {
-      i = afterDeclaration(tokens, i, value);
+      i = value === "\\tikzstyle" ? afterLegacyStyle(tokens, i - 1, source) : afterDeclaration(tokens, i, value);
       if (i < 0) return 0; // Unknown material may paint or consume glue.
       midLine = true;
     }

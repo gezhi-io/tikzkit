@@ -219,7 +219,7 @@ import {
   outerMinipageTextWidth
 } from "../tikz/text.js";
 import { createFontSpec, mergeFontSpec, parseTikzFontPatch, resolveFontSpec, mathExtensionForPackages } from "../tex/fontSpec.js";
-import { nativeMathFont } from "../tex/mathFonts.js";
+import { classRomanSpaceSp } from "../tex/textSpacing.js";
 import { pgfNormalisedVectorLength } from "../pgf/points.js";
 import {
   TIKZ_DEFAULT_INNER_SEP,
@@ -309,11 +309,8 @@ export function interpretTikz(ast, options = {}) {
     previewMargins: ast.previewMargins
   });
   if (ast.standaloneLeadingSpace) {
-    const { count, fontSizePt } = ast.standaloneLeadingSpace;
-    const space = nativeMathFont("CMR", fontSizePt).parameters.SPACE;
-    // TeX loads fontdimen2 into the font at its scaled size, then copies
-    // that glue for each token; it does not round the combined width.
-    const spaceSp = Math.trunc(space * Math.round(65536 * fontSizePt));
+    const { count, fontSizePt, encoding } = ast.standaloneLeadingSpace;
+    const spaceSp = classRomanSpaceSp(fontSizePt, encoding);
     ir.standaloneLeadingGlueCm = count * spaceSp / 65536 * (2.54 / 72.27);
   }
   const visiblePictures = ast.pictures || [];
