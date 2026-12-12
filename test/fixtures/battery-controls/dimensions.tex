@@ -1,0 +1,12 @@
+\documentclass[border=2pt]{standalone}
+\usepackage[RPvoltages]{circuitikz}
+\begin{document}
+\begin{circuitikz}[thick]
+  \begin{scope}
+    \ctikzset{batteries/scale=1.15,bipoles/battery/width=.44,bipoles/battery/height=.76,bipoles/battery1/width=.39,bipoles/battery1/height=.48,bipoles/battery2/width=.50,bipoles/battery2/height=.72}
+    \draw (0,0) to[battery,l=$B$] (0,3);
+    \draw (2.7,0) to[battery1,l=$B_1$] (2.7,3);
+    \draw (4.6,1.25) to[battery2,l=$B_2$] (5.0,1.55);
+  \end{scope}
+\end{circuitikz}
+\end{document}

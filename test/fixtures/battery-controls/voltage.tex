@@ -1,0 +1,10 @@
+\documentclass[border=2pt]{standalone}
+\usepackage{circuitikz}
+\begin{document}
+\begin{circuitikz}[american,thick]
+  \draw (0,0) to[battery2=45] (3,0);
+  \draw (4,0) to[battery2,v=45] (7,0);
+  \draw (0,-1.6) to[battery2=45,invert] (3,-1.6);
+  \draw (4,-1.6) to[battery2,v=45,invert] (7,-1.6);
+\end{circuitikz}
+\end{document}

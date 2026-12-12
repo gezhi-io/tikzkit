@@ -2,10 +2,10 @@ import { evaluateMath, parseDimension, roundPoint } from "../../engine/math.js";
 
 const kinds = { plain: "vsource", dc: "dcvsource", sinusoidal: "vsourcesin", square: "vsourcesquare", triangular: "vsourcetri" };
 
-export function generatorSettings(kind, keys = {}, variables, scale = 1, { american = false, controlled = false, sourceStyle } = {}) {
+export function generatorSettings(kind, keys = {}, variables, scale = 1, { american = false, controlled = false, sourceStyle, battery } = {}) {
   const inside = american && (kind === "plain" || (kind === "controlled" && sourceStyle === "american"));
-  const shape = controlled ? ({ sinusoidal: "cvsourcesin", empty: "ecsource" })[kind] ??
-    (inside ? "cvsourceAM" : sourceStyle === "cute" ? "cvsourceC" : "cvsource") : inside ? "vsourceAM" : kinds[kind];
+  const shape = battery?.kind ?? (controlled ? ({ sinusoidal: "cvsourcesin", empty: "ecsource" })[kind] ??
+    (inside ? "cvsourceAM" : sourceStyle === "cute" ? "cvsourceC" : "cvsource") : inside ? "vsourceAM" : kinds[kind]);
   const prefix = "bipoles/" + shape + "/";
   const num = (value, fallback) => {
     if (value == null || value === true) return fallback;
@@ -20,14 +20,14 @@ export function generatorSettings(kind, keys = {}, variables, scale = 1, { ameri
   // American shapes use a lowercase size register, but their per-bipole
   // voltage settings are keyed by the case-sensitive shape name (vsourceAM).
   const sizePrefix = shape === "cvsourceC" ? "bipoles/cvsource/" : prefix.toLowerCase();
-  const halfAlong = size * Math.max(0, setting(sizePrefix + "width", controlled ? .7 : .6)) / 2;
-  const halfNormal = size * Math.max(0, setting(sizePrefix + "height", controlled ? .7 : .6)) / 2;
+  const halfAlong = battery ? battery.bodyLength / 2 : size * Math.max(0, setting(sizePrefix + "width", controlled ? .7 : .6)) / 2;
+  const halfNormal = battery?.halfNormal ?? size * Math.max(0, setting(sizePrefix + "height", controlled ? .7 : .6)) / 2;
   const labelKey = american ? "voltage/american label distance" : keys["voltage/generator label mode"] === "straight"
     ? "voltage/straight label distance" : "voltage/european label distance";
   const divisor = setting("current arrow scale", 16);
   return { halfAlong, halfNormal, bodyLength: halfAlong * 2,
     border: setting("bipoles/border margin", 1.1),
-    bump: shapeSetting("voltage/bump a", setting("voltage/bump a", 1.2)) +
+    bump: shapeSetting("voltage/bump a", shape === "battery" ? 1.4 : setting("voltage/bump a", 1.2)) +
       setting("voltage shift sources adjust", .5) * setting("voltage/shift", 0),
     additional: shapeSetting("voltage/additional shift", 0),
     labelOffset: (shapeSetting(labelKey, inside ? 1.2 : setting(labelKey, 1.4)) - 1.2) *

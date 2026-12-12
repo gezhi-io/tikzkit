@@ -12,6 +12,7 @@ For CircuitikZ, see the [external current arrow comparison](qa/2026-12-10-curren
 for the lead selection, direction and label geometry of the supported bipoles.
 The [American voltage comparison](qa/2026-12-10-american-voltage.md) covers
 source polarity, fixed resistor/capacitor voltage annotations and quantity spacing.
+The [battery comparison](qa/2026-12-12-battery-bipoles.md) covers the three plate geometries, polarity and ordinary labels.
 
 Ordinary `decorations.text` now shapes rigid text and math groups on the path.
 The [native box and browser comparison](qa/2026-11-25-native-decoration-boxes.md)

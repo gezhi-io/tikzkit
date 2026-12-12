@@ -8,6 +8,7 @@ import { expandTheNumexpr } from "../tex/etexArithmetic.js";
 import { TUBE_DEFAULTS, tubeGeometry } from "../extensions/circuitikz/tubes.js";
 import { mosfetNodeGeometry, mosfetNodeSettings, mosfetTerminals } from "../extensions/circuitikz/mosfetNodes.js";
 import { fixedCapacitorItems, fixedCapacitorSettings } from "../extensions/circuitikz/capacitors.js";
+import { batteryItems, batterySettings, fixedBatteryPolarity } from "../extensions/circuitikz/batteries.js";
 import { circuitikzMonopoleKind } from "../extensions/circuitikz/monopoles.js";
 import { isMonopoleShape, monopoleModel, monopolePaintItems } from "../extensions/circuitikz/monopoleNodes.js";
 import { fixedResistorItem, fixedResistorSettings } from "../extensions/circuitikz/resistors.js";
@@ -3007,6 +3008,18 @@ function drawPolyline(commands, points, startNodeRef, endNodeRef, env) {
   return { from: firstFrom, to: lastTo };
 }
 
+function circuitikzBodyPen(pathStyle, localToOptions, keys, env) {
+  // The component is a node: a local pen affects its body, not the parent leads.
+  const local = normalizeOptions("draw", localToOptions ?? {}, env);
+  const color = local.semantic["tikzkit current color"] ??
+    (keys?.color && keys.color !== "none" ? normalizeColor(String(keys.color)) : undefined);
+  const style = { ...pathStyle, stroke: color ?? env.pathInk?.stroke ?? pathStyle.stroke };
+  if (Object.keys(localToOptions || {}).some(optionSetsLineWidth)) {
+    style.lineWidth = scaleCanvasStyle(local.style, env).lineWidth;
+  }
+  return { style, color };
+}
+
 function appendCircuitikzToSegment({ commands, shapes, nodes, from, to, fromRef, toRef, options = {}, localToOptions, env, pathStyle = {}, styleHints = null }) {
   // A named TikZ style can select the bipole as well as set its geometry.
   // Expand only the local keys here; their effects end with this connection.
@@ -3039,15 +3052,7 @@ function appendCircuitikzToSegment({ commands, shapes, nodes, from, to, fromRef,
   } else if (spec.kind === "resistorWithModifier") {
     const inverted = tikzBoolean(options.invert ?? options.inverted);
     const mirrored = tikzBoolean(options.mirror ?? options.mirrored);
-    // Like a TikZ node, the component paints even on a non-stroking parent path.
-    // A local pen changes the body, not the leads; the head uses PGF's fill ink.
-    const local = normalizeOptions("draw", localToOptions ?? {}, env);
-    const color = local.semantic["tikzkit current color"] ??
-      (keys?.color && keys.color !== "none" ? normalizeColor(String(keys.color)) : undefined);
-    const bodyStyle = { ...pathStyle, stroke: color ?? env.pathInk?.stroke ?? pathStyle.stroke };
-    if (Object.keys(localToOptions || {}).some(optionSetsLineWidth)) {
-      bodyStyle.lineWidth = scaleCanvasStyle(local.style, env).lineWidth;
-    }
+    const { style: bodyStyle, color } = circuitikzBodyPen(pathStyle, localToOptions, keys, env);
     const shape = resistorWithModifier(spec, geometry, { keys: keys ?? {}, variables: env.variables, color, inverted, mirrored,
       shapeScale: nodeCanvasScale(options, env), canvasScale: canvasLengthScale(env),
       style: bodyStyle, fill: circuitikzComponentFill(options), headFill: env.pathInk?.fill,
@@ -3097,8 +3102,11 @@ function appendCircuitikzToSegment({ commands, shapes, nodes, from, to, fromRef,
     shapes.push(...circuitikzDiodeItems(geometry, spec, settings, pathStyle, options, env));
     if (split.postLead) shapes.push(split.postLead);
   } else if (spec.kind === "battery") {
-    const split = splitWire(circuitikzBodyLength("battery", geometry.length, env));
-    shapes.push(...circuitikzBatteryItems(geometry, spec, pathStyle, env));
+    passiveBody = batterySettings(spec.batteryKind, keys, env.variables, nodeCanvasScale(options, env));
+    const split = splitWire(passiveBody.bodyLength);
+    const { style } = circuitikzBodyPen(pathStyle, localToOptions, keys, env);
+    shapes.push(...batteryItems(geometry, passiveBody, style,
+      tikzBoolean(options.invert ?? options.inverted), tikzBoolean(options.mirror ?? options.mirrored)));
     if (split.postLead) shapes.push(split.postLead);
   } else if (spec.kind === "inductor" || spec.kind === "choke") {
     const settings = circuitikzInductorSettings(spec, options, env);
@@ -3187,7 +3195,7 @@ function circuitikzBipoleSpec(options = {}, env = {}) {
     return {
       kind: "battery",
       batteryKind: battery.key.toLowerCase(),
-      label: circuitikzLabelValue(options.l) || battery.label,
+      voltageLabel: battery.label,
       name
     };
   }
@@ -3826,7 +3834,6 @@ function circuitikzTubeShape(kind) {
 function circuitikzBodyLength(kind, segmentLength, env = {}, settings = null) {
   const scale = circuitikzLengthScale(env);
   const controlledScale = kind === "controlledSource" ? circuitikzControlledSourceScale(env) : 1;
-  const batteryScale = kind === "battery" ? circuitikzBatteryScale(env) : 1;
   const sourceScale = kind === "voltageSource" || kind === "isource" ? circuitikzSourceScale(env) : 1;
   if (kind === "diode") {
     return Math.min(settings?.bodyLength || 0.56 * scale, Math.max(0, segmentLength * 0.78));
@@ -3836,7 +3843,7 @@ function circuitikzBodyLength(kind, segmentLength, env = {}, settings = null) {
   }
   const desired = kind === "inductor"
     ? (settings?.bodyLength || 0.84 * scale)
-    : (kind === "controlledSource" ? 0.98 * controlledScale : kind === "battery" ? 0.42 * batteryScale : (kind === "voltageSource" || kind === "isource") ? 0.84 * sourceScale : 0.84) * scale;
+    : (kind === "controlledSource" ? 0.98 * controlledScale : (kind === "voltageSource" || kind === "isource") ? 0.84 * sourceScale : 0.84) * scale;
   return Math.min(desired, Math.max(0, segmentLength * 0.78));
 }
 
@@ -3862,18 +3869,6 @@ function circuitikzCurrentArrowScale(options = {}, env = {}) {
     }
   }
   return 16;
-}
-
-function circuitikzBatteryScale(env = {}) {
-  for (const source of [env.pictureOptions || {}, env.circuitikz || {}]) {
-    for (const key of ["circuitikz/batteries/scale", "batteries/scale"]) {
-      const value = source[key];
-      if (value === undefined || value === null || value === true || value === "") continue;
-      const parsed = evaluateMath(String(value), env.variables || {});
-      if (Number.isFinite(parsed) && parsed > 0) return parsed;
-    }
-  }
-  return 1;
 }
 
 function circuitikzSourceScale(env = {}) {
@@ -4811,56 +4806,6 @@ function circuitikzOptoArrowNumber(key, options = {}, env = {}, fallback = 0) {
   if (raw === undefined || raw === null || raw === true || raw === "") return fallback;
   const value = evaluateMath(String(raw), env.variables || {});
   return Number.isFinite(value) ? value : fallback;
-}
-
-function circuitikzBatteryItems(geometry, spec = {}, pathStyle = {}, env = {}) {
-  const scale = circuitikzLengthScale(env) * circuitikzBatteryScale(env);
-  const style = { ...circuitikzComponentStyle(pathStyle), lineCap: "butt", lineJoin: "miter" };
-  const longHalf = 0.42 * scale;
-  const shortHalf = 0.21 * scale;
-  const outerAlong = 0.21 * scale;
-  const innerAlong = 0.069 * scale;
-  const plate = (along, halfSpan, name, lineWidth = style.lineWidth) => {
-    const center = pointAlong(geometry.mid, geometry.u, along);
-    return {
-      type: "path",
-      subtype: "circuitikz-battery-plate",
-      batteryKind: spec.batteryKind,
-      plate: name,
-      style: { ...style, lineWidth: roundNumber(lineWidth) },
-      commands: [
-        { type: "moveTo", ...pointNormal(center, geometry.n, -halfSpan) },
-        { type: "lineTo", ...pointNormal(center, geometry.n, halfSpan) }
-      ]
-    };
-  };
-  const connector = (fromAlong, toAlong) => ({
-    type: "path",
-    subtype: "circuitikz-battery-connector",
-    batteryKind: spec.batteryKind,
-    style,
-    commands: [
-      { type: "moveTo", ...pointAlong(geometry.mid, geometry.u, fromAlong) },
-      { type: "lineTo", ...pointAlong(geometry.mid, geometry.u, toAlong) }
-    ]
-  });
-
-  if (spec.batteryKind === "battery1" || spec.batteryKind === "battery2") {
-    const shortLineWidth = spec.batteryKind === "battery2" ? style.lineWidth * 3 : style.lineWidth;
-    return [
-      connector(-outerAlong, -innerAlong),
-      connector(innerAlong, outerAlong),
-      plate(-innerAlong, longHalf, "long"),
-      plate(innerAlong, shortHalf, "short", shortLineWidth)
-    ];
-  }
-
-  return [
-    plate(-outerAlong, longHalf, "long"),
-    plate(-innerAlong, shortHalf, "short"),
-    plate(innerAlong, longHalf, "long"),
-    plate(outerAlong, shortHalf, "short")
-  ];
 }
 
 function circuitikzInductorItems(from, to, geometry, spec, settings, pathStyle = {}) {
@@ -6036,18 +5981,13 @@ function appendCircuitikzComponentLabel(nodes, spec, geometry, options = {}, env
     addCircuitikzTextNode(nodes, point, label, { anchor });
     return;
   }
-  if (spec.kind === "battery") {
-    const { point, anchor } = circuitikzBatteryLabelPlacement(labelGeometry, env);
-    addCircuitikzTextNode(nodes, point, label, { anchor });
-    return;
-  }
   const scale = circuitikzLengthScale(env);
   const opticalDiode = spec.kind === "diode" && ["led", "photodiode", "laser"].includes(spec.diodeKind);
   const waveformSource = spec.kind === "voltageSource" && ["sinusoidal", "square", "triangular"].includes(spec.sourceKind);
   const waveformSettings = waveformSource
     ? circuitikzWaveformSourceSettings("voltage", spec.sourceKind, options, env, spec.componentFill)
     : null;
-  const offset = waveformSettings
+  const offset = spec.kind === "battery" ? halfNormal + 0.17 * scale : waveformSettings
     ? waveformSettings.halfNormal + 0.17 * scale
     : (spec.kind === "isource" || spec.kind === "controlledCurrentSource"
     ? 0.7
@@ -6078,15 +6018,6 @@ function circuitikzComponentLabelSpec(options = {}, env = {}) {
     if (label) result = { label, side };
   }
   return result;
-}
-
-function circuitikzBatteryLabelPlacement(geometry, env = {}) {
-  const scale = circuitikzLengthScale(env) * circuitikzBatteryScale(env);
-  const normal = geometry.n;
-  return {
-    point: pointNormal(geometry.mid, normal, 0.42 * scale + 0.17 * circuitikzLengthScale(env)),
-    anchor: circuitikzOuterTextAnchor(normal)
-  };
 }
 
 function circuitikzControlledSourceLabelPlacement(geometry, env = {}) {
@@ -6280,6 +6211,10 @@ function circuitikzFlowSpec(options = {}, env = {}) {
 function appendCircuitikzVoltageLabel(nodes, shapes, spec, from, to, geometry, options, pathStyle, env, generator, keys = {}, passiveBody) {
   const voltage = circuitikzVoltageSpec(options, spec, env);
   if (!voltage) return;
+  if (spec.kind === "battery") {
+    generator = generatorSettings(spec.batteryKind, keys, env.variables, nodeCanvasScale(options, env),
+      { american: circuitikzUsesAmericanVoltageSource(env), battery: passiveBody });
+  }
   const { label } = voltage;
   const scale = circuitikzLengthScale(env);
   const normal = circuitikzVoltageNormal(geometry, voltage, spec);
@@ -6289,8 +6224,7 @@ function appendCircuitikzVoltageLabel(nodes, shapes, spec, from, to, geometry, o
       circuitikzVoltageDirectionIsBackward(voltage, spec, env), generator, pathStyle);
     shapes.push(...arrow);
     if (generator.externalSigns && generator.symbols) {
-      const fixBatteries = keys?.["voltage dir"] != null ? ["RP", "EF"].includes(keys["voltage dir"])
-        : env.circuitikz?.RPvoltages || env.circuitikz?.packageOptions?.EFvoltages !== undefined;
+      const fixBatteries = fixedBatteryPolarity(keys);
       addAmericanVoltageSigns(nodes, fixBatteries ? tip : start, fixBatteries ? start : tip,
         { anchor: "center", "inner sep": TIKZ_DEFAULT_INNER_SEP, ...pen }, keys);
     }
@@ -6354,7 +6288,7 @@ function circuitikzVoltageSpec(options = {}, spec = {}, env = {}) {
     const label = circuitikzTextLabel(value, env);
     if (label) return { key, label };
   }
-  if (spec.kind === "voltageSource" && spec.voltageLabel) {
+  if ((spec.kind === "voltageSource" || spec.kind === "battery") && spec.voltageLabel) {
     const label = circuitikzTextLabel(spec.voltageLabel, env);
     if (label) return { key: spec.voltageKey || "V", label };
   }
@@ -6374,12 +6308,12 @@ function circuitikzVoltageDirectionIsBackward(voltage = {}, spec = {}, env = {})
   const key = String(voltage.key || "");
   if (key.includes("<")) return true;
   if (key.includes(">")) return false;
-  return spec.kind !== "voltageSource" && spec.kind !== "controlledVoltageSource" && circuitikzUsesRPVoltages(env);
+  return !["voltageSource", "controlledVoltageSource", "battery"].includes(spec.kind) && circuitikzUsesRPVoltages(env);
 }
 
 function circuitikzVoltageNormal(geometry, voltage = {}, spec = {}) {
   const key = String(voltage.key || "");
-  const above = key.includes("^") || (!key.includes("_") && (spec.kind === "voltageSource" || spec.kind === "controlledVoltageSource"));
+  const above = key.includes("^") || (!key.includes("_") && ["voltageSource", "controlledVoltageSource", "battery"].includes(spec.kind));
   return above ? geometry.n : { x: -geometry.n.x, y: -geometry.n.y };
 }
 

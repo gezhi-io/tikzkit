@@ -9,7 +9,7 @@ const keys = new Set(["bipoles/length", "bipoles/thickness", "bipoles/border mar
   "bipoles/generic/height", "resistors/zigs", "resistors/zigzag stub", "resistors/scale",
   "resistors/thickness", "resistors/fill", "resistors/modifier thickness", "wiper start arrow", "wiper end arrow",
   "bipoles/fix tunable direction", "tunable start arrow", "tunable end arrow", "bipoles/thermistor/main",
-  "label distance", "label/align",
+  "label distance", "label/align", "batteries/scale", "batteries/thickness",
   "grounds/scale", "grounds/thickness", "grounds/fill", "monopoles/ground/width",
   "RF/scale", "RF/thickness", "RF/fill", "monopoles/dinantenna/width", "monopoles/dinantenna/height",
   "monopoles/waves/width", "monopoles/harmonics/width",
@@ -25,6 +25,7 @@ const sourceKey = /^bipoles\/(?:dcvsource|vsourcesquare|vsourcetri|c?vsourcesin|
 const passiveVoltageKey = /^bipoles\/(?:resistor|generic|capacitor)\/voltage\/(?:additional shift|american label distance|distance from node)$/;
 const potentiometerKey = /^bipoles\/(?:generic )?potentiometer\/(?:width|height|height 2|wiper pos)$/;
 const diagonalResistorKey = /^bipoles\/(?:vresistor|tgeneric|resistivesens|thermistor)\/(?:width|height)$/;
+const batteryKey = /^bipoles\/battery[12]?\/(?:width|height|voltage\/(?:bump a|additional shift|(?:american|straight|european) label distance))$/;
 const antennaKey = /^monopoles\/(?:antenna|bareantenna|[rt]xantenna)\/(?:width|label\/[xy]anchor)$/;
 const mosfetKey = /^tripoles\/(?:nmos|pmos)\/(?:width|height|(?:gate|base) (?:width|height)|arrow pos)$/;
 
@@ -78,7 +79,7 @@ export function withCircuitikzKeys(state, options) {
                (key === "voltage" && ["straight", "european", "curved"].includes(value))) {
       stored = key === "straight voltages" || value === "straight" ? "straight" : "european";
       key = "voltage/generator label mode";
-    } else if (!keys.has(key) && !sourceKey.test(key) && !passiveVoltageKey.test(key) && !potentiometerKey.test(key) && !diagonalResistorKey.test(key) && !antennaKey.test(key) && !mosfetKey.test(key)) continue;
+    } else if (!keys.has(key) && !sourceKey.test(key) && !passiveVoltageKey.test(key) && !potentiometerKey.test(key) && !diagonalResistorKey.test(key) && !batteryKey.test(key) && !antennaKey.test(key) && !mosfetKey.test(key)) continue;
     if (result === state) result = { ...state };
     result[key] = stored;
   }
