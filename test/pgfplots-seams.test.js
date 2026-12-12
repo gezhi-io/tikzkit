@@ -3572,12 +3572,21 @@ test("pgfplots restricted zero-bound middle y axis uses the enlarged transform e
 
 test("pgfplots light bulb fixture keeps its long y-label and legend inside the node-driven crop", () => {
   const source = readFileSync("test/fixtures/examples/latex-examples/2d-light-bulb.tex", "utf8");
-  const result = tikzToSvg(source, { margin: 0, mathRenderer: "svg-text" });
+  const fragment = source.split("\\begin{document}")[1].split("\\end{document}")[0];
+  const options = { margin: 0, mathRenderer: "svg-text" };
+  const result = tikzToSvg(fragment, options);
   const errors = result.diagnostics.filter((diagnostic) => diagnostic.severity === "error");
   const size = svgDocumentSizePt(result.svg);
 
   assert.equal(errors.length, 0, errors.map((diagnostic) => diagnostic.message).join("; "));
-  assert.ok(size.width >= 397.2 && size.width <= 398.5, `expected width close to tikztosvg 397.81pt, got ${size.width}pt`);
+  assert.ok(Math.abs(size.width - 397.813) < 0.01, `expected a 397.813bp picture, got ${size.width}bp`);
+  // MacTeX boxes two spaces after the body's color declarations outside the
+  // picture. Removing the class border does not discard those spaces.
+  const unbordered = svgDocumentSizePt(tikzToSvg(source, options).svg);
+  const original = svgDocumentSizePt(tikzToSvg(source, { mathRenderer: "svg-text" }).svg);
+  assert.ok(Math.abs(unbordered.width - 404.455) < 0.01);
+  assert.ok(Math.abs(original.width - 408.440) < 0.01);
+  assert.ok(Math.abs(original.height - 209.967) < 0.01);
   // A later tick align=outside must survive the inferred axis-lines alias.
   // Fresh pdflatex/tikztosvg measures 209.967bp including the 2pt border;
   // removing that border leaves 205.98bp, not the old centered-tick crop.

@@ -219,6 +219,7 @@ import {
   outerMinipageTextWidth
 } from "../tikz/text.js";
 import { createFontSpec, mergeFontSpec, parseTikzFontPatch, resolveFontSpec, mathExtensionForPackages } from "../tex/fontSpec.js";
+import { nativeMathFont } from "../tex/mathFonts.js";
 import { pgfNormalisedVectorLength } from "../pgf/points.js";
 import {
   TIKZ_DEFAULT_INNER_SEP,
@@ -307,6 +308,14 @@ export function interpretTikz(ast, options = {}) {
     previewBorder: ast.previewBorder,
     previewMargins: ast.previewMargins
   });
+  if (ast.standaloneLeadingSpace) {
+    const { count, fontSizePt } = ast.standaloneLeadingSpace;
+    const space = nativeMathFont("CMR", fontSizePt).parameters.SPACE;
+    // TeX loads fontdimen2 into the font at its scaled size, then copies
+    // that glue for each token; it does not round the combined width.
+    const spaceSp = Math.trunc(space * Math.round(65536 * fontSizePt));
+    ir.standaloneLeadingGlueCm = count * spaceSp / 65536 * (2.54 / 72.27);
+  }
   const visiblePictures = ast.pictures || [];
   const petriLoaded = ast.libraries?.some(lib => (lib.name || lib) === "petri") ?? false;
   const backgroundsLoaded = ast.libraries?.some(lib => (lib.name || lib) === "backgrounds") ?? false;

@@ -1,5 +1,6 @@
 import { evaluateMath, parseDimension } from "../engine/math.js";
 import { tokenizeTikzLikeSource } from "./lexer.js";
+import { standaloneLeadingSpace } from "./standalone-glue.js";
 import { expandPictureCommands, literalEnvs } from "./picture-command.js";
 import { documentDataFiles, resolveDataFile, texDataFilename } from "./data-files.js";
 import { createForeachBudget, ForeachExpansionError, FOREACH_EXPANSION_LIMIT, readForeachHeader } from "../tikz/commands/foreach.js";
@@ -114,6 +115,7 @@ export function preprocessTikzSource(source, options = {}) {
     fileBodies.set(id, body);
     return `${opening}\n${id}\n${closing}`;
   });
+  const leadingSpace = standaloneLeadingSpace(protectedSource);
   let expanded = protectPlotMarkLists(stripTexComments(protectedSource), extractBalanced);
   // `\the\numexpr` is plain e-TeX integer arithmetic and must be resolved
   // before any PGF/TikZ option or coordinate is parsed.
@@ -211,6 +213,7 @@ export function preprocessTikzSource(source, options = {}) {
     pgfplotsLibraries,
     pgfplotsOptions: pgfplotsSet.options,
     plotMarkDeclarations,
+    ...(leadingSpace && { standaloneLeadingSpace: leadingSpace }),
     previewBorder,
     previewMargins
   };

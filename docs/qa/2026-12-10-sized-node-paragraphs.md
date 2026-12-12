@@ -21,8 +21,9 @@ page origin.
   TeX retains glue after macro definitions in this document body. Together
   these add 46.492 bp on the left. Removing only the spaces in a separate
   control compile leaves the PGF picture bounds unchanged. This is a document
-  layout difference, not an error in the plotted coordinates. The JS picture
-  and tikztosvg wrapper do not reproduce this extra page space.
+  layout difference, not an error in the plotted coordinates. The JS output
+  in this capture omitted it. The [page/fragment follow-up](2026-12-12-standalone-glue.md)
+  fixes the full document while preserving the tight tikztosvg fragment.
 
 ## What changed on screen
 

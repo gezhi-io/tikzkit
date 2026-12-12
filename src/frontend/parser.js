@@ -151,6 +151,7 @@ export function parseTikz(source, options = {}) {
       type: "document",
       source: preprocessed.source,
       originalSource: source,
+      ...(preprocessed.standaloneLeadingSpace && { standaloneLeadingSpace: preprocessed.standaloneLeadingSpace }),
       ...(preprocessed.dataFiles && { dataFiles: preprocessed.dataFiles }),
       tokenCount: lexed.tokens.length,
       libraries,

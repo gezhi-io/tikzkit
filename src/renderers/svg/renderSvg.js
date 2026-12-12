@@ -64,7 +64,10 @@ export function renderSvg(ir, options = {}) {
   const scaledItems = scaleItemsForRenderUnit(ir.items || [], unit);
   const naturalBounds = computeSvgBounds(scaledItems, options);
   const graphicxResize = normalizeGraphicxResize(ir.graphicxResize, naturalBounds);
-  const bounds = graphicxResize ? scaleBoundsForGraphicxResize(naturalBounds, graphicxResize) : naturalBounds;
+  const pictureBounds = graphicxResize ? scaleBoundsForGraphicxResize(naturalBounds, graphicxResize) : naturalBounds;
+  const bounds = ir.standaloneLeadingGlueCm > 0
+    ? { ...pictureBounds, minX: pictureBounds.minX - ir.standaloneLeadingGlueCm }
+    : pictureBounds;
   const view = createSvgView(bounds, unit, margin);
   const viewBox = svgViewBox(view);
   // An explicit output crop changes the viewport, not the PDF page origin
