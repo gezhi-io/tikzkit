@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { tikzToSvg } from "../src/index.js";
 import {
@@ -121,4 +125,125 @@ test("TikZ cylinder mid/base anchors follow TeX baselines and explicit anchor pl
   assert.ok(paths[1].commands[0].x + paths[1].commands.at(-1).x > 0.1);
   close(paths[2].commands[0].x, paths[2].commands.at(-1).x);
   close(paths[2].commands[0].y, paths[2].commands.at(-1).y);
+});
+
+// Compare PGF's saved anchors, not just the distance between two JS anchors.
+// The oracle uses \pgfpointanchor on TeX Live 2025, in TeX points.
+function checkAnchors(source, expected) {
+  const probes = Object.keys(expected).map((name, i) => "\\coordinate (check" + i + ") at (" + name + ");");
+  const result = tikzToSvg(source.replace("\\end{tikzpicture}", probes.join("\n") + "\n\\end{tikzpicture}"));
+  assert.deepEqual(result.diagnostics, []);
+  for (const [i, [name, point]] of Object.entries(expected).entries()) {
+    const actual = result.ir.coordinates["check" + i];
+    for (const [axis, target] of Object.entries(point)) {
+      const pt = actual[axis] * 72.27 / 2.54;
+      assert.ok(Math.abs(pt - target) < 0.025, name + "." + axis + ": " + pt + " vs " + target + "pt");
+    }
+  }
+}
+
+test("flowchart links meet the end ellipses at the last aligned row's midline and baseline", () => {
+  const source = readFileSync(new URL("./fixtures/examples/shapes/cylinder-anchors-flowchart.tex", import.meta.url), "utf8");
+  checkAnchors(source, {
+    "store.mid west": { x: 80.46237, y: -6.92259 },
+    "store.base east": { x: 172.7365, y: -9.0754 },
+    "store.text": { x: 110.97034, y: -9.0754 }
+  });
+});
+
+test("live PGF cylinder anchors across all quarter turns", {
+  skip: process.env.TIKZKIT_TEST_PDFLATEX !== "1"
+}, () => {
+  const anchors = ["base", "base east", "base west", "mid", "mid east", "mid west",
+    "text", "before top", "top", "bottom", "west", "east"];
+  const labels = ["A", "$g_1$", "event\\\\store", "$\\frac{x}{y^2}$", "$p_m$", "", "Descender: g", "a\\\\b", "y\\\\$\\rho$"];
+  const nodes = [], probes = [];
+  for (const angle of [0, 90, 180, 270]) {
+    for (const [index, label] of labels.entries()) {
+      const name = "c" + angle + "-" + index;
+      nodes.push("\\node[cylinder,draw,shape border rotate=" + angle + ",shape aspect=.45,align=center," +
+        "outer sep=1pt,minimum width=16mm] (" + name + ") at (0,0) {" + label + "};");
+      for (const anchor of anchors) probes.push("\\probe{" + name + "}{" + anchor + "}");
+    }
+  }
+  const source = [
+    "\\documentclass{article}", "\\usepackage{tikz}", "\\usetikzlibrary{shapes.geometric}",
+    "\\begin{document}", "\\begin{tikzpicture}", ...nodes, "\\end{tikzpicture}", "\\end{document}"
+  ].join("\n");
+  const macro = String.raw`\makeatletter
+\def\probe#1#2{\begingroup\pgf@process{\pgfpointanchor{#1}{#2}}%
+  \typeout{PORT:#1.#2:\the\pgf@x:\the\pgf@y}\endgroup}
+\makeatother`;
+  const native = source.replace("\\begin{document}", macro + "\n\\begin{document}")
+    .replace("\\end{tikzpicture}", probes.join("\n") + "\n\\end{tikzpicture}");
+  const cwd = mkdtempSync(join(tmpdir(), "tikzkit-cylinder-"));
+  try {
+    writeFileSync(join(cwd, "ports.tex"), native);
+    execFileSync(process.env.QA_LATEX_ENGINE || "pdflatex", [
+      "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", "ports.tex"
+    ], { cwd, timeout: 30000 });
+    const log = readFileSync(join(cwd, "ports.log"), "utf8");
+    const expected = {};
+    for (const [, name, x, y] of log.matchAll(/^PORT:([^:]+):(-?[\d.]+)pt:(-?[\d.]+)pt/gm)) {
+      expected[name] = { x: Number(x), y: Number(y) };
+    }
+    assert.equal(Object.keys(expected).length, probes.length);
+    checkAnchors(source, expected);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("rotating a cylinder's border leaves the math baseline and attached gauge horizontal", () => {
+  const source = readFileSync(new URL("./fixtures/examples/shapes/cylinder-anchors-physics.tex", import.meta.url), "utf8");
+  checkAnchors(source, {
+    "tank.base east": { x: 32.70688, y: -8.5 },
+    "tank.mid west": { x: -32.7028, y: -6.3469 },
+    "gauge.center": { x: -79.75125, y: -7.44246 },
+    "gauge.mid": { y: -6.47025 },
+    "gauge.mid east": { x: -64.00082, y: -6.3469 },
+    "gauge.base": { y: -8.62302 }
+  });
+});
+
+test("the asymmetric cylinder outline, not a second text rectangle, bounds the page", () => {
+  // Standalone page sizes in PDF points from the original documents (4pt border).
+  for (const [id, width, height] of [
+    ["anchors-flowchart", 318.006, 68.629],
+    ["anchors-physics", 230.596, 130.213],
+    ["anchors-math", 139.343, 69.889],
+    ["data-flow", 440.446, 48.472],
+    ["manual-catalog", 289.437, 91.769],
+    ["volume-physics", 177.395, 94.205]
+  ]) {
+    const source = readFileSync(new URL("./fixtures/examples/shapes/cylinder-" + id + ".tex", import.meta.url), "utf8");
+    const { svg, diagnostics } = tikzToSvg(source);
+    assert.deepEqual(diagnostics, []);
+    const [, w, h] = svg.match(/<svg\b[^>]*\bwidth="([\d.]+)pt" height="([\d.]+)pt"/);
+    assert.ok(Math.abs(w - width) < 0.03 && Math.abs(h - height) < 0.03, id + ": " + w + " x " + h);
+  }
+});
+
+test("cylinder text anchors preserve optical font metrics, scaling, explicit dimensions and zero depth", () => {
+  checkAnchors(String.raw`
+\usetikzlibrary{shapes.geometric}
+\begin{tikzpicture}
+  \node[cylinder,anchor=text,shape aspect=.5,font=\scriptsize,scale=1.5] (short) at (0,0) {Ag};
+  \node[cylinder,node font=\scriptsize,shape aspect=.5] (small) at (0,0) {Ag};
+  \node[cylinder,text height=8pt,text depth=2pt,inner sep=3pt,minimum height=4cm,
+        shape border rotate=90,anchor=base west] (forced) at (0,0) {X};
+  \node[cylinder,minimum width=2cm,minimum height=3cm] (empty) at (0,0) {};
+  \node[cylinder,shape aspect=.5,text width=2cm,align=center,anchor=text] (para) at (0,0) {a\\b};
+\end{tikzpicture}`, {
+    "short.text": { x: 0, y: 0 },
+    "short.center": { x: 7.4167, y: 2.56668 },
+    "short.mid": { y: 3.22916 },
+    "small.text": { x: -4.94447, y: -1.71112 },
+    "small.mid": { y: -0.20418 },
+    "forced.center": { x: 6.95068, y: 3 },
+    "forced.base west": { x: 0, y: 0 },
+    "empty.base": { y: 0 },
+    "empty.mid": { y: 2.15277 },
+    "para.center": { x: 28.45274, y: -3.84723 }
+  });
 });

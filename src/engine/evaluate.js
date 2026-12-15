@@ -9809,7 +9809,7 @@ function addNodeItemsWithFont(node, ir, env) {
   // transform shape scales the background coordinates and text.
   // Only a backend canvas transform scales its physical pen, gap and corner inset.
   const monopole = isMonopoleShape(shape);
-  const paintEnv = nativeOutline || monopole || shape === "circuitikzMosfet" ? env : nodeEnv;
+  const paintEnv = nativeOutline || monopole || shape === "circuitikzMosfet" || shape === "cylinder" ? env : nodeEnv;
   const scaledStyle = scaleCanvasStyle(node.options?.[MONOPOLE_INLINE_PEN] || rawStyle, paintEnv);
   const patternDefinition = scaledStyle.pattern ? nodeEnv.patterns?.[scaledStyle.pattern] : null;
   const style = patternDefinition ? { ...scaledStyle, patternDefinition } : scaledStyle;
@@ -9983,7 +9983,7 @@ function addNodeItemsWithFont(node, ir, env) {
         nodeEnv
       )
     });
-  } else if (style.fill !== "none" || style.stroke !== "none" || semantic.draw || shadedFill) {
+  } else if (style.fill !== "none" || style.stroke !== "none" || semantic.draw || shadedFill || shape === "cylinder") {
     const doubleStyle = nativeOutline && style.stroke !== "none" ? doublePathStyle(semantic, paintEnv, style.lineWidth) : {};
     ir.items.push({
       type: "nodeBox",
@@ -10070,7 +10070,10 @@ function addNodeItemsWithFont(node, ir, env) {
   } else if (!monopole || renderedNodeText.trim()) {
     const svgTextAnchor = svgTextAnchorForNode(node.options || {}, semantic, nodeEnv);
     const hasExplicitLayoutBounds = Boolean(node.options?.["tikzkit layout bbox"]);
-    const skipsImplicitLayoutBounds = Boolean(node.options?.["tikzkit skip implicit node bbox"]) || monopole || shape === "starburst" || shape === "semicircle" || shape === "circularSector" || shape === "kite" || shape === "dart";
+    // These shapes own their asymmetric outline. Repeating its dimensions
+    // around the text center would reserve an extra cap on the opposite end.
+    const skipsImplicitLayoutBounds = Boolean(node.options?.["tikzkit skip implicit node bbox"]) || monopole ||
+      ["starburst", "semicircle", "circularSector", "kite", "dart", "cylinder"].includes(shape);
     ir.items.push({
       type: "textNode",
       ...(node.automataLabel && renderedNodeText.trim() ? { subtype: "automata-" + node.automataLabel + "-text" } : {}),
@@ -12128,18 +12131,26 @@ function starLayoutSize(contentWidth, contentHeight, options = {}, env = { varia
   });
 }
 
-function cylinderLayoutSize(contentWidth, contentHeight, options = {}, env = { variables: {} }) {
-  const minimumSize = options["minimum size"] ? parseNodeLengthDimension(options["minimum size"], env) : 0;
+function cylinderLayoutSize(box, options, env, dimension) {
   const { style } = normalizeOptions("node", options, env);
-  return geometricCylinderLayoutSize(contentWidth, contentHeight, {
+  const { innerX, innerY, minWidth, minHeight, width, height, depth } = box;
+  const size = geometricCylinderLayoutSize(width + 2 * innerX, height + 2 * innerY, {
     aspect: numberOption(options["shape aspect"] ?? options.aspect, 1),
     shapeBorderRotate: numberOption(options["shape border rotate"], 0),
-    innerXSep: parseNodeLengthDimension(options["inner xsep"] ?? options["inner sep"] ?? TIKZ_DEFAULT_INNER_SEP, env),
-    innerYSep: parseNodeLengthDimension(options["inner ysep"] ?? options["inner sep"] ?? TIKZ_DEFAULT_INNER_SEP, env),
+    innerXSep: innerX,
+    innerYSep: innerY,
     lineWidth: (Number(style.lineWidth) || 0) / TIKZ_UNIT,
-    minimumWidth: Math.max(minimumSize, options["minimum width"] ? parseNodeLengthDimension(options["minimum width"], env) : 0),
-    minimumHeight: Math.max(minimumSize, options["minimum height"] ? parseNodeLengthDimension(options["minimum height"], env) : 0)
+    minimumWidth: minWidth,
+    minimumHeight: minHeight
   });
+  // PGF centers the packed text box, not the visible cylinder. Its height
+  // here includes depth. The midline ex comes from the node dimension font.
+  const base = depth - height / 2;
+  return {
+    ...size, strokeBoundsIncluded: false, cylinderTextWidth: width, cylinderBaseOffset: base,
+    cylinderMidOffset: base + dimension(".5ex"),
+    cylinderInnerXSep: innerX, cylinderInnerYSep: innerY
+  };
 }
 
 function kiteVertexAngles(options = {}) {
@@ -12551,18 +12562,16 @@ function isoscelesTriangleLayoutShapeData(layoutSize = {}) {
 function nodeShapeData(options = {}, env = {}, text, layoutSize = null) {
   const mono = circuitikzMonopoleKind(options);
   if (mono) return options[MONOPOLE_NODE_FRAME] || circuitikzMonopoleFrame(mono, options, env, options, null, text);
+  if (nodeShape(options) === "cylinder") return cylinderShapeData(options, env, layoutSize);
   const regularSides = regularPolygonSides(options, env);
   const shapeBorderRotate = numberOption(options["shape border rotate"] ?? options["regular polygon rotate"] ?? options["star rotate"], 0);
   const star = starShapeData(options, env, shapeBorderRotate);
-  const cylinderScale = nodeOptionScale(options, env) * canvasLengthScale(env);
   const magneticTapeScale = nodeOptionScale(options, env) * canvasLengthScale(env);
   const magnifyingGlassScale = nodeOptionScale(options, env) * canvasLengthScale(env);
   const tapeScale = nodeOptionScale(options, env) * canvasLengthScale(env);
   const signalScale = nodeOptionScale(options, env) * canvasLengthScale(env);
   const cloudScale = nodeOptionScale(options, env) * canvasLengthScale(env);
   const starburstScale = nodeOptionScale(options, env) * canvasLengthScale(env);
-  const { style: cylinderStyle } = normalizeOptions("node", options, env);
-  const cylinderOuterSep = nodeOuterSep(options, env);
   const magneticTapeOuterSep = nodeOuterSep(options, env);
   const magnifyingGlassOuterSep = nodeOuterSep(options, env);
   const tapeOuterSep = nodeOuterSep(options, env);
@@ -12656,17 +12665,6 @@ function nodeShapeData(options = {}, env = {}, text, layoutSize = null) {
     isoscelesTriangleStretches: tikzBoolean(options["isosceles triangle stretches"]),
     isoscelesTriangleOuterSep: Math.max(isoscelesTriangleOuterSep.x, isoscelesTriangleOuterSep.y) * isoscelesTriangleScale,
     ...isoscelesTriangleLayoutShapeData(layoutSize),
-    cylinderAspect: Math.max(1e-9, numberOption(options["shape aspect"] ?? options.aspect, 1)),
-    cylinderEndRadiusX: cylinderNaturalEndRadiusX(text, options, env),
-    cylinderShapeBorderRotate: Math.round((((shapeBorderRotate % 360) + 360) % 360) / 90) * 90 % 360,
-    cylinderInnerXSep: parseNodeLengthDimension(options["inner xsep"] ?? options["inner sep"] ?? TIKZ_DEFAULT_INNER_SEP, env) * cylinderScale,
-    cylinderInnerYSep: parseNodeLengthDimension(options["inner ysep"] ?? options["inner sep"] ?? TIKZ_DEFAULT_INNER_SEP, env) * cylinderScale,
-    cylinderLineWidth: ((Number(cylinderStyle.lineWidth) || 0) / TIKZ_UNIT) * canvasLengthScale(env),
-    cylinderOuterXSep: Math.max(0, cylinderOuterSep.x) * cylinderScale,
-    cylinderOuterYSep: Math.max(0, cylinderOuterSep.y) * cylinderScale,
-    cylinderUsesCustomFill: tikzBoolean(options["cylinder uses custom fill"]),
-    cylinderBodyFill: normalizeColor(String(options["cylinder body fill"] === true || options["cylinder body fill"] === undefined ? "white" : options["cylinder body fill"])),
-    cylinderEndFill: normalizeColor(String(options["cylinder end fill"] === true || options["cylinder end fill"] === undefined ? "white" : options["cylinder end fill"])),
     signalDirections: parseSignalDirections(options["signal from"] ?? "nowhere", options["signal to"] ?? "east"),
     signalPointerAngle: numberOption(options["signal pointer angle"], 90),
     signalOuterSep: Math.max(signalOuterSep.x, signalOuterSep.y) * signalScale,
@@ -12700,23 +12698,27 @@ function nodeShapeData(options = {}, env = {}, text, layoutSize = null) {
   };
 }
 
-function cylinderNaturalEndRadiusX(text, options = {}, env = {}) {
-  if (text === undefined || nodeShape(options) !== "cylinder") return undefined;
-  const contentOptions = { ...options };
-  delete contentOptions.shape;
-  delete contentOptions.cylinder;
-  delete contentOptions["minimum width"];
-  delete contentOptions["minimum height"];
-  delete contentOptions["minimum size"];
-  const normalized = normalizeTikzText(text, env);
-  const contentSize = isEmptyNormalizedText(normalized)
-    ? scaleSize(estimateEmptyTextNodeSize(contentOptions, env), nodeOptionScale(options, env))
-    : estimateNodeSize(text, contentOptions, env);
-  const rotate = Math.round(((((numberOption(options["shape border rotate"], 0) % 360) + 360) % 360) / 90)) * 90 % 360;
-  const crossSize = rotate === 90 || rotate === 270 ? contentSize.width : contentSize.height;
-  return roundNumber(
-    Math.max(1e-9, numberOption(options["shape aspect"] ?? options.aspect, 1)) * crossSize / 2 * canvasLengthScale(env)
-  );
+function cylinderShapeData(options, env, size) {
+  const scale = nodeOptionScale(options, env) * canvasLengthScale(env);
+  const { style } = normalizeOptions("node", options, env);
+  const outer = nodeOuterSep(options, env);
+  const fill = value => normalizeColor(value === true || value === undefined ? "white" : String(value));
+  return {
+    cylinderAspect: numberOption(options["shape aspect"] ?? options.aspect, 1),
+    cylinderShapeBorderRotate: numberOption(options["shape border rotate"], 0),
+    cylinderEndRadiusX: size?.cylinderEndRadiusX,
+    cylinderInnerXSep: size?.cylinderInnerXSep,
+    cylinderInnerYSep: size?.cylinderInnerYSep,
+    cylinderTextWidth: size?.cylinderTextWidth,
+    cylinderBaseOffset: size?.cylinderBaseOffset,
+    cylinderMidOffset: size?.cylinderMidOffset,
+    cylinderLineWidth: ((Number(style.lineWidth) || 0) / TIKZ_UNIT) * scale,
+    cylinderOuterXSep: Math.max(0, outer.x) * scale,
+    cylinderOuterYSep: Math.max(0, outer.y) * scale,
+    cylinderUsesCustomFill: tikzBoolean(options["cylinder uses custom fill"]),
+    cylinderBodyFill: fill(options["cylinder body fill"]),
+    cylinderEndFill: fill(options["cylinder end fill"])
+  };
 }
 
 function regularPolygonSides(options = {}) {
@@ -13525,6 +13527,12 @@ function scaleSize(size, scale = 1) {
     "dartTailLength",
     "dartHalfTailSeparation",
     "dartDeltaX",
+    "cylinderEndRadiusX",
+    "cylinderInnerXSep",
+    "cylinderInnerYSep",
+    "cylinderTextWidth",
+    "cylinderBaseOffset",
+    "cylinderMidOffset",
     "semicircleRadius",
     "semicircleDefaultRadius",
     "semicircleCenterOffset",
@@ -14157,6 +14165,9 @@ function estimateNodeAnchorSize(text, options = {}, env = { variables: {} }, vis
 
 function nodeTextAnchorOffsets(text, options = {}, env = {}, visibleSize = {}) {
   const shape = nodeShape(options);
+  if (shape === "cylinder" && visibleSize.cylinderBaseOffset !== undefined) {
+    return { baseOffset: visibleSize.cylinderBaseOffset, midOffset: visibleSize.cylinderMidOffset };
+  }
   const canvasScale = canvasLengthScale(env);
   const font = resolvedTextFontSpec(text, options, env, canvasScale);
   const midOffset = (0.5 * 4.30554 * (Number(font.sizePt) || 10) / 10) / TEX_PT_PER_CM;
@@ -14296,6 +14307,7 @@ function nodeUsesBoxSizing(options = {}, env = { variables: {} }) {
       options.circle ||
       options["knot crossing"] ||
       options.ellipse ||
+      options.cylinder ||
       options["op amp"] ||
       circuitikzMonopoleKind(options) ||
       options.shape ||
@@ -14444,17 +14456,19 @@ function estimateNodeSize(text, options = {}, env = { variables: {} }) {
   const shapeScale = nodeOptionScale(options, env);
   const shape = nodeShape(options);
   if (isMonopoleShape(shape)) return circuitikzMonopoleSize(circuitikzMonopoleKind(options), options, env);
-  const ordinaryRound = isRoundNode(shape) && !(shape === "circle" && options.cross);
+  const usesPackedBox = shape === "cylinder" || (isRoundNode(shape) && !(shape === "circle" && options.cross));
   const dimension = value => {
     const literal = literalRegisterLengthCm(value);
     return Number.isFinite(literal) ? literal : parseNodeLengthDimension(value, env);
   };
-  const roundLayout = (width, height, depth) => {
+  const packedLayout = (width, height, depth) => {
     if (options["text depth"] !== undefined) depth = dimension(options["text depth"]);
     if (options["text height"] !== undefined) height = dimension(options["text height"]);
-    return scaleSize(roundNodeSize(shape, { ...nodeBoxDimensions(options, dimension),
+    const box = { ...nodeBoxDimensions(options, dimension),
       width: options["text width"] === undefined ? width : dimension(options["text width"]),
-      height: height + depth, depth }), shapeScale);
+      height: height + depth, depth };
+    const size = shape === "cylinder" ? cylinderLayoutSize(box, options, env, dimension) : roundNodeSize(shape, box);
+    return scaleSize(size, shapeScale);
   };
   const unscaledTextMetricScale = nodeTextMetricScaleForText(
     normalized,
@@ -14462,7 +14476,7 @@ function estimateNodeSize(text, options = {}, env = { variables: {} }) {
   );
   if (normalized.kind === "image") {
     const contentScale = nodeFontScale(options, env) / shapeScale;
-    if (ordinaryRound) return roundLayout(normalized.width * contentScale, normalized.height * contentScale, 0);
+    if (usesPackedBox) return packedLayout(normalized.width * contentScale, normalized.height * contentScale, 0);
     const innerSep = parseNodeLengthDimension(options["inner sep"] ?? TIKZ_DEFAULT_INNER_SEP, env);
     let width = normalized.width * contentScale + innerSep * 2;
     let height = normalized.height * contentScale + innerSep * 2;
@@ -14478,8 +14492,8 @@ function estimateNodeSize(text, options = {}, env = { variables: {} }) {
       height: roundNumber(height)
     }, shapeScale);
   }
-  if (ordinaryRound) {
-    if (!normalized.text.trim() && !normalized.raw?.trim()) return roundLayout(0, 0, 0);
+  if (usesPackedBox) {
+    if (!normalized.text.trim() && !normalized.raw?.trim()) return packedLayout(0, 0, 0);
     const font = resolvedTextFontSpec(text, options, env);
     const { options: keys, semantic } = normalizeOptions("node", options, env);
     const alignment = normalizedNodeTextAlign(keys.align, semantic);
@@ -14487,7 +14501,7 @@ function estimateNodeSize(text, options = {}, env = { variables: {} }) {
       ? layoutNativeScopedParagraph(normalized, font, dimension(options["text width"]) * TEX_PT_PER_CM, alignment,
         nodeTextWrapMode(keys, semantic) !== "flush")
       : layoutMultilineTeXText(normalized, font, alignment) || layoutNativeTextRun(normalized, font);
-    if (native) return roundLayout(native.width / TEX_PT_PER_CM, native.height / TEX_PT_PER_CM, native.depth / TEX_PT_PER_CM);
+    if (native) return packedLayout(native.width / TEX_PT_PER_CM, native.height / TEX_PT_PER_CM, native.depth / TEX_PT_PER_CM);
   }
   const isCircleShape = shape === "circle" || shape === "circleCrossSplit" || isSymbolForbiddenSignShape(shape) || shape === "magnifyingGlass";
   const typewriter = nodeUsesTypewriterFont(normalized, options, env);
@@ -14636,7 +14650,7 @@ function estimateNodeSize(text, options = {}, env = { variables: {} }) {
   }
   // When a TeX box is unavailable, retain the content measurement fallback
   // but let the native shape construction determine the enclosing border.
-  if (ordinaryRound) return roundLayout(isEmptyText ? 0 : textBox.width, isEmptyText ? 0 : textBox.height, 0);
+  if (usesPackedBox) return packedLayout(isEmptyText ? 0 : textBox.width, isEmptyText ? 0 : textBox.height, 0);
   // A cross inside a compound circular symbol needs room for its foreground.
   const pgfCircleDiameter = 2 * pgfNormalisedVectorLength(textBox.width / 2 + innerXSep, textBox.height / 2 + innerYSep);
   const emptyCircleDiameter = Math.max(parseDimension("1pt", env.variables), 2 * pgfNormalisedVectorLength(innerXSep, innerYSep));
@@ -14667,11 +14681,6 @@ function estimateNodeSize(text, options = {}, env = { variables: {} }) {
     const emptyWidth = Number.isFinite(textWidth) && textWidth > 0 ? textWidth + innerXSep * 2 : innerXSep * 2;
     const emptyHeight = Number.isFinite(textHeight) ? textHeight + textDepth + innerYSep * 2 : innerYSep * 2;
     return scaleSize(starburstLayoutSize(emptyWidth, emptyHeight, options, env), shapeScale);
-  }
-  if (isEmptyText && emptyNodeShape === "cylinder") {
-    const emptyWidth = Number.isFinite(textWidth) && textWidth > 0 ? textWidth + innerXSep * 2 : innerXSep * 2;
-    const emptyHeight = Number.isFinite(textHeight) ? textHeight + textDepth + innerYSep * 2 : innerYSep * 2;
-    return scaleSize(cylinderLayoutSize(emptyWidth, emptyHeight, options, env), shapeScale);
   }
   if (isEmptyText && emptyNodeShape === "semicircle") {
     const emptyWidth = Number.isFinite(textWidth) && textWidth > 0 ? textWidth + innerXSep * 2 : innerXSep * 2;
@@ -14778,9 +14787,6 @@ function estimateNodeSize(text, options = {}, env = { variables: {} }) {
   }
   if (shape === "starburst") {
     return scaleSize(starburstLayoutSize(width, height, options, env), shapeScale);
-  }
-  if (shape === "cylinder") {
-    return scaleSize(cylinderLayoutSize(width, height, options, env), shapeScale);
   }
   if (shape === "semicircle") {
     return scaleSize(semicircleLayoutSize(width, height, options, env), shapeScale);
@@ -17622,8 +17628,8 @@ function customNodeLocalAnchor(shape, anchorRaw, size) {
       height: Number(size.visibleHeight) || Number(size.height) || 0
     }, {
       ...(size.shapeData || {}),
-      cylinderBaseOffset: Number(size.baseOffset) || 0,
-      cylinderMidOffset: Number(size.midOffset) || 0
+      cylinderBaseOffset: size.baseOffset ?? size.shapeData?.cylinderBaseOffset,
+      cylinderMidOffset: size.midOffset ?? size.shapeData?.cylinderMidOffset
     });
     const named = geometry.anchors?.[anchor] || geometry.anchors?.[rawAnchor];
     if (named) return named;
