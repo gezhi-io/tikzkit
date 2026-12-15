@@ -43,6 +43,37 @@ test("definition separators are TeX space tokens, not the number of source lines
   ]) near(bpWidth(tikzToSvg(document(prefix)).svg) - baseline, spaces * oneSpaceBp);
 });
 
+test("a PGF arrow declaration contributes document glue outside the bond graph", () => {
+  const src = readFileSync(new URL("./fixtures/examples/arrows/declared-combine-bondgraph.tex", import.meta.url), "utf8");
+  const full = tikzToSvg(src);
+  const tight = tikzToSvg(src.replace("{|}{|}", "{|}{|}%"));
+  const pictureOnly = tikzToSvg(src.replace("[border", "[crop,tikz,multi=false,border"));
+  assert.deepEqual(full.diagnostics, []);
+  near(bpWidth(full.svg), 218.265);
+  near(bpWidth(full.svg) - bpWidth(tight.svg), oneSpaceBp);
+  near(bpWidth(pictureOnly.svg), bpWidth(tight.svg));
+  assert.deepEqual(full.ir.items, tight.ir.items);
+});
+
+test("legacy arrow helpers retain their own space tokens only in the document body", () => {
+  const baseline = bpWidth(tikzToSvg(document("")).svg);
+  // Measured with the standalone.cls box hook: alias and triple also
+  // expand a literal space inside pgfcorearrows, independent of the newline.
+  for (const [declaration, internal] of [
+    [String.raw`\pgfarrowsdeclare{a}{a}{}{\pgfpathmoveto{\pgfpoint{0pt}{0pt}}\pgfusepathqstroke}`, 0],
+    [String.raw`\pgfarrowsdeclarealias{a}{a}{to}{to}`, 1],
+    [String.raw`\pgfarrowsdeclarereversed{a}{a}{to}{to}`, 0],
+    [String.raw`\pgfarrowsdeclaredouble[1pt]{a}{a}{to}{to}`, 0],
+    [String.raw`\pgfarrowsdeclaretriple[2pt]{a}{a}{to}{to}`, 1],
+    [String.raw`\pgfarrowsdeclarecombine*[.5pt]{a}{a}{to}{to}{|}{|}`, 0]
+  ]) {
+    near(bpWidth(tikzToSvg(document(declaration + "\n")).svg) - baseline, (internal + 1) * oneSpaceBp);
+    near(bpWidth(tikzToSvg(document(declaration + "%\n")).svg) - baseline, internal * oneSpaceBp);
+    const preamble = document("").replace("\\begin{document}", declaration + "\n\\begin{document}");
+    near(bpWidth(tikzToSvg(preamble).svg), baseline);
+  }
+});
+
 test("class fontdimen2 sets the physical space and unknown document fonts are not guessed", () => {
   const prefix = "\\newcommand{\\aaa}{7}\n";
   for (const [size, sp] of [[10, 218453], [11, 239206], [12, 256680]]) {

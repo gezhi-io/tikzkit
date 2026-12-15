@@ -1148,8 +1148,8 @@ function normalizeDeclaredArrowPayload(decoded, depth = 0) {
     && typeof decoded.program.drawing === "string"
     ? { setup: decoded.program.setup, drawing: decoded.program.drawing }
     : null;
-  const lineCap = ["butt", "round"].includes(decoded.lineCap) ? decoded.lineCap : null;
-  const lineJoin = ["miter", "round"].includes(decoded.lineJoin) ? decoded.lineJoin : null;
+  const lineCap = ["butt", "round", "square"].includes(decoded.lineCap) ? decoded.lineCap : null;
+  const lineJoin = ["miter", "round", "bevel"].includes(decoded.lineJoin) ? decoded.lineJoin : null;
   return {
     name: String(decoded.name || "declared"),
     path: decoded.path,

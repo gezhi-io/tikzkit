@@ -427,29 +427,13 @@ export function resolveInlineArrowTip(tip, style = {}, renderScale = 1) {
     ? resolveDeclaredArrowGeometry(raw.declaredArrow, Math.max(0.01, style.lineWidth ?? 1))
     : null;
   const geometry = declaredArrow
-    ? {
-        path: declaredArrow.path,
-        shorten: declaredArrow.usesLegacyExtents
-          ? declaredArrow.tipEnd - declaredArrow.lineEnd
-          : 0,
-        terminalPlacement: declaredArrow.usesLegacyExtents
-          ? declaredArrow.tipEnd - declaredArrow.lineEnd
-          : 0,
-        assemblyLength: declaredArrow.usesLegacyExtents
-          ? declaredArrow.tipEnd - declaredArrow.backEnd
-          : Math.max(0, declaredArrow.bounds.maxX - declaredArrow.bounds.minX),
-        placement: 0,
-        bounds: declaredArrow.bounds,
-        includeBounds: declaredArrow.hasExplicitHull === true || !declaredArrow.usesLegacyExtents,
-        hasExplicitHull: declaredArrow.hasExplicitHull === true,
-        strokeBoundsIncluded: declaredArrow.strokeBoundsIncluded === true
-      }
+    ? declaredInlineGeometry(declaredArrow, style)
     : inlineArrowGeometry(raw, style, {
-    customLength: usesCustomArrowDimension(source, raw, "length"),
-    customWidth: usesCustomArrowDimension(source, raw, "width"),
-    customLineWidth: source.customLineWidth === true
-      || (Object.hasOwn(source, "lineWidth") && !source.lineWidthSpec)
-  });
+        customLength: usesCustomArrowDimension(source, raw, "length"),
+        customWidth: usesCustomArrowDimension(source, raw, "width"),
+        customLineWidth: source.customLineWidth === true
+          || (Object.hasOwn(source, "lineWidth") && !source.lineWidthSpec)
+      });
   geometry.bounds ||= {
     minX: -Math.max(Number(raw.length) || 0, Number(geometry.shorten) || 0),
     maxX: 0,
@@ -505,8 +489,8 @@ export function resolveInlineArrowTip(tip, style = {}, renderScale = 1) {
     // PGF's default Latex tip is filled and stroked with its normal mitered
     // outline. Round joins are only used when the TikZ arrow option asks for
     // them; applying them globally makes small scaled tips visibly bulbous.
-    lineCap: declaredArrow?.lineCap || geometry.lineCap || (legacyBarTip ? "square" : /^legacy-(?:spaced-)?round-cap$/u.test(raw.kind) ? "round" : isLegacyCapTip(raw.kind) || isLegacyTriangleTip(raw.kind) || isLegacyDiamondTip(raw.kind) || isLegacySquareTip(raw.kind) || isLegacyCircleTip(raw.kind) || isSquareBracketTip(raw.kind) || legacyPrime || spacedLegacyStealthPrime || (raw.kind === "latex" && !raw.legacy) || metaStealthTip ? "butt" : "round"),
-    lineJoin: declaredArrow?.lineJoin || geometry.lineJoin || (isLegacyCapTip(raw.kind) || isLegacyTriangleTip(raw.kind) || isLegacyCircleTip(raw.kind) || isLegacyDelimiterTip(raw.kind) || isLegacyHookTip(raw.kind) || (raw.kind === "latex" && !raw.legacy) || metaStealthTip ? "miter" : "round"),
+    lineCap: geometry.lineCap || (legacyBarTip ? "square" : /^legacy-(?:spaced-)?round-cap$/u.test(raw.kind) ? "round" : isLegacyCapTip(raw.kind) || isLegacyTriangleTip(raw.kind) || isLegacyDiamondTip(raw.kind) || isLegacySquareTip(raw.kind) || isLegacyCircleTip(raw.kind) || isSquareBracketTip(raw.kind) || legacyPrime || spacedLegacyStealthPrime || (raw.kind === "latex" && !raw.legacy) || metaStealthTip ? "butt" : "round"),
+    lineJoin: geometry.lineJoin || (isLegacyCapTip(raw.kind) || isLegacyTriangleTip(raw.kind) || isLegacyCircleTip(raw.kind) || isLegacyDelimiterTip(raw.kind) || isLegacyHookTip(raw.kind) || (raw.kind === "latex" && !raw.legacy) || metaStealthTip ? "miter" : "round"),
     miterLimit: style.miterLimit ?? 10,
     // Tips are separate SVG paths, so PGF paint state must travel with them.
     strokeOpacity: style.strokeOpacity ?? style.opacity,
@@ -551,6 +535,28 @@ export function resolveInlineArrowTip(tip, style = {}, renderScale = 1) {
         : explicitStroke
           ? Math.max(0.8, (style.lineWidth ?? 1) * 0.45)
           : 0
+  };
+}
+
+function declaredInlineGeometry(arrow, style) {
+  // pgfcorearrows places the local tip end on the path endpoint. Only the
+  // shaft stops at the line end; the back end sets spacing between tips.
+  const placement = arrow.usesLegacyExtents ? arrow.tipEnd : 0;
+  const shorten = arrow.usesLegacyExtents ? placement - arrow.lineEnd : 0;
+  return {
+    path: arrow.path,
+    lineCap: arrow.lineCap || style.lineCap || "butt",
+    lineJoin: arrow.lineJoin || style.lineJoin || "miter",
+    placement,
+    shorten,
+    terminalPlacement: shorten,
+    assemblyLength: arrow.usesLegacyExtents
+      ? placement - arrow.backEnd
+      : Math.max(0, arrow.bounds.maxX - arrow.bounds.minX),
+    bounds: arrow.bounds,
+    includeBounds: arrow.hasExplicitHull === true || !arrow.usesLegacyExtents,
+    hasExplicitHull: arrow.hasExplicitHull === true,
+    strokeBoundsIncluded: arrow.strokeBoundsIncluded === true
   };
 }
 

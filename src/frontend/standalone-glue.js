@@ -90,6 +90,11 @@ function documentPreamble(tokens, source) {
         } else if (!cmPackages.has(name)) return null;
       }
       i = end;
+    } else if (cmd === "\\makeatletter" || cmd === "\\makeatother") {
+      continue;
+    } else if (cmd.startsWith("\\pgfarrowsdeclare")) {
+      i = afterArrowDeclaration(tokens, i, cmd);
+      if (i < 0) return null;
     } else if (cmd === "\\tikzstyle") {
       i = afterLegacyStyle(tokens, start, source);
       if (i < 0) return null;
@@ -120,16 +125,34 @@ function afterGroup(tokens, i, open) {
   return -1;
 }
 
+function afterArguments(tokens, i, count) {
+  for (let n = 0; n < count; n++) {
+    i = afterGroup(tokens, nextArgument(tokens, i), "{");
+    if (i < 0) return -1;
+  }
+  return i;
+}
+
+// Scan the argument boundaries, not the setup or painting program. The
+// final closing brace must leave any following space for countPrefixSpaces.
+function afterArrowDeclaration(tokens, i, command) {
+  const match = /^\\pgfarrowsdeclare(alias|reversed|combine|double|triple)?$/.exec(command);
+  if (!match) return -1;
+  const kind = match[1];
+  i = nextArgument(tokens, i);
+  if (kind === "combine" && tokens[i]?.value === "*") i = nextArgument(tokens, i + 1);
+  if (["combine", "double", "triple"].includes(kind) && tokens[i]?.value === "[") {
+    i = afterGroup(tokens, i, "[");
+    if (i < 0) return -1;
+  }
+  return afterArguments(tokens, i, kind === "combine" ? 6 : 4);
+}
+
 function afterDeclaration(tokens, i, command) {
   i = nextArgument(tokens, i);
   if (command === "\\tikzset" || command === "\\pgfplotsset") return afterGroup(tokens, i, "{");
-  if (command === "\\definecolor") {
-    for (let n = 0; n < 3; n++) {
-      i = afterGroup(tokens, nextArgument(tokens, i), "{");
-      if (i < 0) return -1;
-    }
-    return i;
-  }
+  if (command === "\\definecolor") return afterArguments(tokens, i, 3);
+  if (command.startsWith("\\pgfarrowsdeclare")) return afterArrowDeclaration(tokens, i, command);
   if (command === "\\def" || command === "\\gdef") {
     if (tokens[i]?.type !== "control") return -1;
     i++;
@@ -155,7 +178,8 @@ function countPrefixSpaces(tokens, i, source) {
     if (type === "space") {
       if (midLine) count++;
       midLine = false;
-    } else if (type === "comment" || value === "\\relax" || value === "\\par") {
+    } else if (type === "comment" || value === "\\relax" || value === "\\par" ||
+               value === "\\makeatletter" || value === "\\makeatother") {
       midLine = false;
     } else if (value === "\\ ") {
       count++;
@@ -163,6 +187,9 @@ function countPrefixSpaces(tokens, i, source) {
     } else {
       i = value === "\\tikzstyle" ? afterLegacyStyle(tokens, i - 1, source) : afterDeclaration(tokens, i, value);
       if (i < 0) return 0; // Unknown material may paint or consume glue.
+      // pgfcorearrows.code.tex leaves a literal space after the alias's
+      // inner declaration and before the first combine in a triple.
+      if (value === "\\pgfarrowsdeclarealias" || value === "\\pgfarrowsdeclaretriple") count++;
       midLine = true;
     }
   }

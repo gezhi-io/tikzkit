@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { tikzToSvg } from "../src/index.js";
+import { layoutArrowedPath } from "../src/renderers/svg/paths.js";
 import { lowerDeclaredArrowTips, resolveDeclaredArrowGeometry } from "../src/tikz/libraries/arrows.js";
-import { lineWidthFromPt } from "../src/tikz/metrics.js";
+import { lineWidthFromPt, TIKZ_UNIT } from "../src/tikz/metrics.js";
 
 const FIXTURE_ROOT = new URL("./fixtures/examples/arrows/", import.meta.url);
 
@@ -78,6 +79,53 @@ test("reverses declared geometry and exchanges all longitudinal ends", () => {
   assert.ok(Math.abs(geometry.lineEnd / unit + 0.25) < 1e-9);
   assert.ok(Math.abs(geometry.bounds.minX / unit + 1) < 1e-9);
   assert.ok(Math.abs(geometry.bounds.maxX / unit - 2) < 1e-9);
+});
+
+test("declared origins meet the shaft at both ends of straight and curved maps", () => {
+  const { ir, diagnostics } = tikzToSvg(source("declared-aliases-math.tex"));
+  assert.deepEqual(diagnostics, []);
+  const paths = ir.items.filter(item => item.type === "path");
+  // MacTeX PDF tip matrix translations, relative to the picture origin in bp.
+  // Both aliases leave the line end at zero, so the shaft must meet that origin.
+  const origins = [
+    [73.26115, 37.83669], [7.54320, 31.56526],
+    [0, 27.03421], [0, 12.18741], [67.22673, 0]
+  ];
+  let count = 0;
+  for (const path of paths) {
+    const { commands, placements } = layoutArrowedPath(path, TIKZ_UNIT);
+    for (const { point, side, tip } of placements) {
+      const shaft = side === "start" ? commands[0] : commands.at(-1);
+      const [x, y] = origins[count++];
+      assert.ok(Math.hypot(point.x - shaft.x, point.y - shaft.y) < 1e-9, tip.kind);
+      assert.ok(Math.hypot(point.x * 72 / 2.54 - x, point.y * 72 / 2.54 - y) < .03, tip.kind);
+    }
+  }
+  assert.equal(count, origins.length);
+});
+
+test("custom line ends shorten only the shaft, even for a reversed start tip", () => {
+  const { ir, diagnostics } = tikzToSvg(String.raw`
+    \pgfarrowsdeclare{dart}{dart}{
+      \pgfarrowsleftextend{-2pt}\pgfarrowsrightextend{3pt}\pgfarrowssetlineend{.5pt}
+    }{
+      \pgfpathmoveto{\pgfqpoint{-2pt}{1pt}}
+      \pgfpathlineto{\pgfqpoint{3pt}{0pt}}
+      \pgfpathlineto{\pgfqpoint{-2pt}{-1pt}}
+      \pgfusepathqstroke
+    }
+    \pgfarrowsdeclarereversed{return}{return}{dart}{dart}
+    \begin{tikzpicture}
+      \draw[{return}-{dart},shorten <=1pt,shorten >=2pt] (0,0) -- (2,0);
+    \end{tikzpicture}`);
+  assert.deepEqual(diagnostics, []);
+  const path = ir.items.find(item => item.type === "path");
+  const { commands, placements } = layoutArrowedPath(path, TIKZ_UNIT);
+  const pt = lineWidthFromPt(1) / TIKZ_UNIT;
+  assert.ok(Math.abs(placements[0].point.x - 3 * pt) < 1e-9);
+  assert.ok(Math.abs(placements[1].point.x - (2 - 5 * pt)) < 1e-9);
+  assert.ok(Math.abs(commands[0].x - 3.5 * pt) < 1e-9);
+  assert.ok(Math.abs(commands[1].x - (2 - 4.5 * pt)) < 1e-9);
 });
 
 test("renders alias and reversed tips in combination and real-graphic fixtures", () => {

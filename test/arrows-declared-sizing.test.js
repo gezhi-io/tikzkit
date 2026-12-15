@@ -48,6 +48,19 @@ test("supports a second dimension register and declared cap/join paint semantics
   assert.match(geometry.path, /^M .* L .* L .* Z$/u);
 });
 
+test("declared strokes inherit the shaft pen until the drawing program overrides it", () => {
+  const input = readFileSync(new URL("./fixtures/declared-arrow-strokes.tex", import.meta.url), "utf8");
+  const { svg, diagnostics } = tikzToSvg(input);
+  const tips = [...svg.matchAll(/<path class="tikz-arrow-tip [^>]+>/g)].map(([path]) => [
+    path.match(/stroke-linecap="([^"]+)"/)?.[1],
+    path.match(/stroke-linejoin="([^"]+)"/)?.[1]
+  ]);
+  assert.deepEqual(tips, [
+    ["butt", "miter"], ["round", "round"], ["square", "bevel"], ["square", "bevel"]
+  ]);
+  assert.deepEqual(diagnostics, []);
+});
+
 test("separates consecutive dimension-register assignments on one line", () => {
   const declaration = declaredPayload(String.raw`\pgfarrowsdeclare{compact}{compact}{
     \pgfutil@tempdima=.5pt \pgfutil@tempdimb=2\pgfutil@tempdima

@@ -1,0 +1,29 @@
+\documentclass[border=6pt]{standalone}
+\usepackage{tikz}
+\usetikzlibrary{arrows}
+\pgfarrowsdeclare{chevron}{chevron}{
+  \pgfarrowsleftextend{-1pt}\pgfarrowsrightextend{8pt}
+}{
+  \pgfpathmoveto{\pgfqpoint{0pt}{-5pt}}
+  \pgfpathlineto{\pgfqpoint{8pt}{0pt}}
+  \pgfpathlineto{\pgfqpoint{0pt}{5pt}}
+  \pgfusepathqstroke
+}
+\pgfarrowsdeclare{cut chevron}{cut chevron}{
+  \pgfarrowsleftextend{-1pt}\pgfarrowsrightextend{8pt}
+}{
+  \pgfsetroundcap\pgfsetroundjoin
+  \pgfsetrectcap\pgfsetbeveljoin
+  \pgfpathmoveto{\pgfqpoint{0pt}{-5pt}}
+  \pgfpathlineto{\pgfqpoint{8pt}{0pt}}
+  \pgfpathlineto{\pgfqpoint{0pt}{5pt}}
+  \pgfusepathqstroke
+}
+\begin{document}
+\begin{tikzpicture}[line width=2.5pt]
+  \draw[blue,-{chevron}] (0,2.4) -- (2,2.4);
+  \draw[red,line cap=round,line join=round,-{chevron}] (0,1.6) -- (2,1.6);
+  \draw[green!50!black,line cap=rect,line join=bevel,-{chevron}] (0,.8) -- (2,.8);
+  \draw[orange,line cap=round,line join=round,-{cut chevron}] (0,0) -- (2,0);
+\end{tikzpicture}
+\end{document}

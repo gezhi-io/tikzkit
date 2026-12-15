@@ -221,6 +221,10 @@ tikzLibrary.implementedBy += " + src/tikz/pathOperations/arrowActions.js:resolve
 tikzLibrary.features.push("Shared PGF arrow-tip eligibility and independent edge paint");
 tikzLibrary.notes += " Core /pgf/tips uses the paint action and the final open subpath, and rejects closed contours. Point-only and returning cubic cases are checked against native PGF. See docs/qa/2026-11-25-native-arrow-actions.md for commands, visual evidence and limits.";
 
+tikzLibrary.implementedBy += " + src/renderers/svg/paths.js:declaredInlineGeometry + src/frontend/standalone-glue.js:afterArrowDeclaration";
+tikzLibrary.features.push("Declared tip-end placement, independent line ends and inherited stroke caps and joins");
+tikzLibrary.notes += " Declared arrows place their tip end at the endpoint independently of shaft shortening. The drawing program inherits the pen and can override caps and joins. Ordinary standalone documents retain legacy declaration glue. See docs/qa/2026-12-15-declared-arrows.md for native and browser checks.";
+
 export function legacyPrimeArrowMetrics(kind, lineWidth) {
   const match = String(kind || "").trim().toLowerCase()
     .match(/^(latex|stealth)-prime(-reversed)?$/u);
@@ -854,19 +858,27 @@ function resolveDeclaredArrowAliases(aliases, declarations, diagnostics) {
 function parseDeclaredArrow(setup, drawing, lineWidth) {
   const setupProgram = evaluateDeclaredDimensionProgram(setup, lineWidth);
   const drawingProgram = evaluateDeclaredDimensionProgram(drawing, lineWidth, setupProgram.savedVariables);
-  const drawingStyle = declaredArrowDrawingStyle(drawingProgram.remainder);
-  const drawingSource = stripDeclaredArrowDrawingStyle(drawingProgram.remainder);
+  const drawingSource = drawingProgram.remainder.replace(/%[^\n\r]*/g, "");
+  const drawingStyle = {};
   const commands = [];
   const bounds = createBounds();
   let current = null;
   let paint = null;
-  const commandPattern = /\\(pgfpathmoveto|pgfpathlineto|pgfpathcurveto|pgfpatharc|pgfpathclose|pgfusepathqfillstroke|pgfusepathqfill|pgfusepathqstroke)\b/g;
+  const commandPattern = /\\(pgfpath(?:moveto|lineto|curveto|arc|close)|pgfusepathq(?:fillstroke|fill|stroke)|pgfset[a-z]+)\b/g;
   let cursor = 0;
   let match;
   while ((match = commandPattern.exec(drawingSource))) {
     if (drawingSource.slice(cursor, match.index).replace(/[\s%]/g, "").length) return null;
     cursor = commandPattern.lastIndex;
     const name = match[1];
+    if (name.startsWith("pgfset")) {
+      // PGF inherits the path's pen. Only setters before the quick paint
+      // override it, in source order, independently for caps and joins.
+      const change = declaredArrowDrawingStyle[name];
+      if (!change) return null;
+      if (!paint) Object.assign(drawingStyle, change);
+      continue;
+    }
     if (name === "pgfpathclose") {
       commands.push("Z");
       continue;
@@ -1273,23 +1285,14 @@ function evaluateDeclaredScalar(input, variables, lineWidth) {
   return Number.isFinite(value) ? value : evaluateMath(input);
 }
 
-function declaredArrowDrawingStyle(source) {
-  const text = String(source || "");
-  let lineCap;
-  let lineJoin;
-  if (/\\pgfsetbuttcap\b/.test(text)) lineCap = "butt";
-  else if (/\\pgfsetroundcap\b/.test(text)) lineCap = "round";
-  if (/\\pgfsetmiterjoin\b/.test(text)) lineJoin = "miter";
-  else if (/\\pgfsetroundjoin\b/.test(text)) lineJoin = "round";
-  return { ...(lineCap ? { lineCap } : {}), ...(lineJoin ? { lineJoin } : {}) };
-}
-
-function stripDeclaredArrowDrawingStyle(source) {
-  return String(source || "")
-    .replace(/%[^\n\r]*/g, "")
-    .replace(/\\pgfset(?:butt|round)cap\b/g, "")
-    .replace(/\\pgfset(?:miter|round)join\b/g, "");
-}
+const declaredArrowDrawingStyle = {
+  pgfsetbuttcap: { lineCap: "butt" },
+  pgfsetroundcap: { lineCap: "round" },
+  pgfsetrectcap: { lineCap: "square" },
+  pgfsetmiterjoin: { lineJoin: "miter" },
+  pgfsetroundjoin: { lineJoin: "round" },
+  pgfsetbeveljoin: { lineJoin: "bevel" }
+};
 
 function parsePgfPoint(text, variables = {}, lineWidth = lineWidthFromPt(0.4), depth = 0) {
   const source = String(text || "").trim();
