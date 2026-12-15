@@ -15,6 +15,16 @@ export function resolvePgfplotsScopedStyle(layers, name, appendKey, inherited = 
   return applyStyleDeclarations(declarations, { [name]: inherited })[name] ?? inherited;
 }
 
+export function serializePgfplotsStyleOptions(options = {}) {
+  return Object.entries(options)
+    .filter(([key]) => !String(key).startsWith("__"))
+    .map(([key, value]) => {
+      if (value === true || value === undefined || value === null || value === "") return key;
+      return `${key}={${String(value)}}`;
+    })
+    .join(",");
+}
+
 export function expandPgfplotsNamedOptions(rawOptions = {}, styles = {}, depth = 0) {
   if (!styles || depth > 8) return { ...rawOptions };
   let expanded = {};

@@ -319,3 +319,8 @@ texPackage.features.push("Named parent anchors, normalized colorbar positions an
 texPackage.registryImplementedByLatest += ";src/pgfplots/colorbarGeometry.js:colorbarBox;src/pgfplots/labels.js:axisTitlePlacement;src/pgfplots/axis3d.js:axis3DTitlePlacement;src/pgfplots/matrixColorbar.js:renderMatrixColorbar";
 texPackage.localSourceReviewedLatest += "; pgfplots.code.tex:927-929,1142-1201,7570-7650,9035-9046,10650-10690; tikz.code.tex:5382-5416 and pgfmoduleshapes.code.tex:531-556 (child-axis shifts and parent anchors)";
 texPackage.registryNoteSuffixLatest += " Named parent anchors compose the colorbar preset with user shifts; numeric description coordinates use the inner frame. The same title placement drives 3D painting and outer bounds. See docs/qa/2026-12-15-pgfplots-colorbar.md.";
+
+texPackage.features.push("Measured standalone customlegend matrices with explicit area and arrow samples");
+texPackage.registryImplementedByLatest += ";src/pgfplots/standaloneLegend.js:lowerStandalonePgfplotsCustomLegends;src/pgfplots/legendMatrix.js:layoutLineLegend;src/tex/ecRomanMetrics.js:ecRomanHeightPt";
+texPackage.localSourceReviewedLatest += "; pgfplots.code.tex:1095,1988,2007,3380,5843-6037 (legend images and cells); pgfmodulematrix.code.tex:431-458; tikz.code.tex:3883,4092; fontenc.sty:79-116, t1cmr.fd, ecrm1000.tfm (T1 Roman box heights)";
+texPackage.registryNoteSuffixLatest += " Standalone customlegend images and labels share measured PGFPlots matrix layout with axis legends, including grouped commas, explicit arrow styles and T1 Roman row heights. See docs/qa/2026-12-15-standalone-legend.md.";

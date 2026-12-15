@@ -4,6 +4,7 @@ import { TIKZ_UNIT } from "../tikz/metrics.js";
 import { estimateFormulaBox, parseMathText } from "../tikz/textMetrics.js";
 import { createFontSpec, parseTikzFontPatch } from "../tex/fontSpec.js";
 import { layoutNativeMixedText, layoutNativeText } from "../tex/textBox.js";
+import { ecRomanHeightPt } from "../tex/ecRomanMetrics.js";
 import { includeLegendMark, legendHalfPen, LINE_LEGEND_WIDTH } from "./legendImages.js";
 import { emptyBoundingBox, includePoint } from "../scene/bbox.js";
 
@@ -53,7 +54,10 @@ export function layoutLineLegend(entries, { font: fontCommand, fontScale, column
       const source = entry.trim();
       if (source.split("$").some((span, i) => !(i % 2) && /[\\#%&^_~{}]/.test(span))) return null;
       const box = source.includes("$") ? layoutNativeMixedText(source, font) : layoutNativeText(source, font);
-      return box && { width: box.width / PT_PER_CM, height: box.height / PT_PER_CM, depth: box.depth / PT_PER_CM };
+      if (!box) return null;
+      const height = mathOptions.textEncoding === "T1" ? ecRomanHeightPt(source, font) : undefined;
+      return { width: box.width / PT_PER_CM, height: box.height / PT_PER_CM, depth: box.depth / PT_PER_CM,
+        layoutHeight: (height ?? box.height) / PT_PER_CM };
     }
     return estimateFormulaBox(math.tex, { scale: fontScale * (math.scale || 1),
       displayMode: math.displayMode, mathVersion: font.mathVersion,
@@ -61,6 +65,9 @@ export function layoutLineLegend(entries, { font: fontCommand, fontScale, column
       preferNativeMath: true, minWidth: 0, widthPadding: 0, texTextMetrics: true });
   });
   if (text.some(box => !box)) return null;
+  // Use the selected TeX face for packing, but compensate for the actual
+  // painted box below. Explicit node text height overrides either encoding.
+  const textHeight = box => length(nodes["text height"], box.layoutHeight ?? box.height);
   const bounds = images.map((image, i) => image.filled?.bounds ?? lineImageBounds(image, i, axisOptions.thick));
   if (bounds.some(b => !b)) return null;
   const imageColumns = Array.from({ length: columns }, (_, col) => {
@@ -73,7 +80,7 @@ export function layoutLineLegend(entries, { font: fontCommand, fontScale, column
   const rows = Array.from({ length: Math.ceil(entries.length / columns) }, (_, row) => {
     let above = 0, below = 0;
     for (let i = row * columns; i < Math.min(text.length, (row + 1) * columns); i++) {
-      const half = (length(nodes["text height"], text[i].height) + fixedDepth) / 2 + cellY;
+      const half = (textHeight(text[i]) + fixedDepth) / 2 + cellY;
       above = Math.max(above, half, bounds[i].maxY);
       below = Math.max(below, half, -bounds[i].minY);
     }
@@ -90,7 +97,7 @@ export function layoutLineLegend(entries, { font: fontCommand, fontScale, column
       down: top + rows[row].above,
       // TikZ centers the node using its forced text depth; the glyphs retain
       // their real TeX depth. Fractions must not share the sample's paint center.
-      textOffset: (fixedDepth - box.depth + box.height - length(nodes["text height"], box.height)) / 2 };
+      textOffset: (fixedDepth - box.depth + box.height - textHeight(box)) / 2 };
   });
   const borderStyle = normalizeOptions("draw", parseOptions(`line width=${style["line width"] || "0.4pt"}`), { variables: {}, styles: {} }).style;
   return { width: 2 * innerX + widths.reduce((a, b) => a + b, 0) + (columns - 1) * columnSep,

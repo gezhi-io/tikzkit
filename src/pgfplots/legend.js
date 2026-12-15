@@ -13,7 +13,7 @@ import { pgfplotsRoleFontCommand } from "./fonts.js";
 import { renderPlotMark } from "./marks.js";
 import { selectPlotStyle } from "./plotStyle.js";
 import { filledLegendImage, lineLegendMarkFractions, LINE_LEGEND_WIDTH } from "./legendImages.js";
-import { mergePgfplotsOptionMaps, resolvePgfplotsScopedStyle } from "./namedOptions.js";
+import { mergePgfplotsOptionMaps, resolvePgfplotsScopedStyle, serializePgfplotsStyleOptions } from "./namedOptions.js";
 import { axisPlotHandler } from "./plotHandler.js";
 import { cmMathMetrics } from "../tex/cmMathMetrics.js";
 import { layoutLineLegend, legendDimensionFont } from "./legendMatrix.js";
@@ -121,7 +121,11 @@ export function renderLegendEntries(axisOptions, _ranges, geometry, bodyEntries 
     const scopes = [...seriesScopes, post];
     const filled = filledLegendImage(axisOptions, options, i, dimensionFont, scopes, mathOptions.variables);
     const handler = axisPlotHandler(options, axisOptions);
-    return { options, filled, handler, onlyMarks: handler === "only marks",
+    // Explicit legend images can include TikZ keys such as arrow tips. PGF
+    // executes the post style inside the image scope, after those keys.
+    const raw = addplots[i]?.legendImageStyle;
+    const explicitStyle = raw == null ? null : joinOptions([raw, serializePgfplotsStyleOptions(post)]);
+    return { options, filled, handler, explicitStyle, onlyMarks: handler === "only marks",
       fractions: filled ? [] : lineLegendMarkFractions(axisOptions, options, scopes, mathOptions.variables) };
   });
   const filledImages = images.map(image => image.filled);
@@ -187,7 +191,7 @@ export function renderLegendEntries(axisOptions, _ranges, geometry, bodyEntries 
     const textRight = cell ? box.left + cell.textRight : cellRight - (mathLegend ? PGFPLOTS_LEGEND_OUTER_XSEP + PGFPLOTS_LEGEND_CELL_INNER_SEP : PGFPLOTS_PLAIN_LEGEND_TEXT_RIGHT);
     const labelX = legendCellAnchorX(textX, textRight, cellAnchor);
     const { options, filled: image, handler, onlyMarks, fractions } = images[index];
-    const imageStyle = joinOptions([
+    const imageStyle = images[index].explicitStyle ?? joinOptions([
       "axis legend image",
       image ? image.ink.style : selectPlotStyle(options, index),
       !image && axisOptions.thick ? "thick" : ""
@@ -211,7 +215,12 @@ export function renderLegendEntries(axisOptions, _ranges, geometry, bodyEntries 
     for (const f of fractions) {
       commands.push(renderPlotMark({ x: x0 + f * (x1 - x0), y }, options, index));
     }
-    commands.push(`\\node[axis legend, anchor=${cellAnchor}, ${font}${nativeMatrix && parseMathText(entry) ? ", tikzkit native math" : ""}] at ${point({ x: labelX, y: y + (cell?.textOffset || 0) })} {${entry.trim()}};`);
+    // The measured matrix already includes cell padding and forced depth.
+    // A separately lowered label must not expand the standalone page again.
+    const labelStyle = joinOptions(["axis legend", `anchor=${cellAnchor}`, font,
+      nativeMatrix && parseMathText(entry) && "tikzkit native math",
+      nativeMatrix && geometry.standalone && "overlay"]);
+    commands.push(`\\node[${labelStyle}] at ${point({ x: labelX, y: y + (cell?.textOffset || 0) })} {${entry.trim()}};`);
   });
   return commands;
 }

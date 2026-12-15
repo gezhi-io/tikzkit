@@ -66,8 +66,8 @@ The reference uses positioned glyph outlines, not browser text. Both renderers
 draw arrowheads as paths, with 104 butt-capped strokes, 64 miter and 40 round
 joins in the KIT graph. The missing row came from positioning, not missing ink.
 
-The lower-left custom legend still uses smaller left-aligned labels instead
-of centered 10 pt text. Small sloped labels have minor spacing differences.
+The [follow-up custom legend check](2026-12-15-standalone-legend.md) corrects
+the smaller left-aligned labels shown here. Small sloped labels have minor spacing differences.
 This check does not cover arbitrary repeated local transform keys or full
 TikZ layout inside text. Local captures and overlays are under
 `outputs/qa/2026-12-15-legacy-positioning/` (`refs/kit/genuine.svg`,

@@ -52,11 +52,12 @@ import {
   parseAxisDimension,
   PGFPLOTS_DEFAULT_AXIS_WIDTH
 } from "../pgfplots/geometry.js";
-import { estimateLegendEntryWidth, parseLegendEntries, splitLegendEntries, stripTexForLength } from "../pgfplots/legend.js";
+import { estimateLegendEntryWidth, parseLegendEntries, stripTexForLength } from "../pgfplots/legend.js";
+import { lowerStandalonePgfplotsCustomLegends } from "../pgfplots/standaloneLegend.js";
 import { datavisualizationIsMercedesMark } from "../pgfplots/marks.js";
 import { extractBalanced, parseOptionalOptions, skipWhitespace, stripOuterBracesText } from "../shared/balanced.js";
 import { collectPgfplotstableReads, lowerPgfplotstableTypeset } from "./pgfplotstable.js";
-import { expandPgfplotsNamedOptions, inheritPgfplotsOptions } from "../pgfplots/namedOptions.js";
+import { expandPgfplotsNamedOptions, inheritPgfplotsOptions, serializePgfplotsStyleOptions } from "../pgfplots/namedOptions.js";
 import { selectPlotColor } from "../pgfplots/plotStyle.js";
 import {
   axisSamples,
@@ -152,7 +153,12 @@ export function preprocessTikzSource(source, options = {}) {
   expanded = preserveBchartFontStyleDeclarations(expanded);
   const macroResult = expandTexLiteMacros(expanded, diagnostics, options);
   expanded = macroResult.source;
-  expanded = lowerStandalonePgfplotsCustomLegends(expanded);
+  // fontenc.sty processes options in order; the last encoding is active.
+  const plotText = {
+    mathExtension: mathExtensionForPackages(packages),
+    textEncoding: Object.keys(packages.find(pkg => pkg.name === "fontenc")?.options || {}).at(-1)
+  };
+  expanded = lowerStandalonePgfplotsCustomLegends(expanded, plotText);
   // Specialized lowering still needs explicit group markers. Convert them to
   // parser groups only afterwards, without matching escaped control sequences.
   expanded = expanded.replace(/\\(?:[A-Za-z@]+|[\s\S])/g, (command) =>
@@ -191,7 +197,7 @@ export function preprocessTikzSource(source, options = {}) {
     ...(dataFiles && { pgfplotsTableResolver: file =>
       resolveDataFile(texDataFilename(stripOuterBracesText(file)), dataFiles, options.pgfplotsTableResolver) }),
     ...createPgfplotsStyleContext(expanded, pgfplotsSet.options),
-    mathExtension: mathExtensionForPackages(packages),
+    ...plotText,
     pgfplotsCycleLists,
     plotMarkDeclarations
   };
@@ -222,145 +228,10 @@ export function preprocessTikzSource(source, options = {}) {
   };
 }
 
-const PGFPLOTS_CUSTOM_LEGEND_INITIALIZER = "\\csname pgfplots@init@cleared@structures\\endcsname";
-const PGFPLOTS_CUSTOM_LEGEND_IMAGE = "\\csname pgfplots@addlegendimage\\endcsname";
-const PGFPLOTS_CUSTOM_LEGEND_RENDERER = "\\csname pgfplots@createlegend\\endcsname";
-
-// A common PGFPlots recipe declares a lightweight environment which exposes
-// \addlegendimage outside an axis. Once TeX-lite expands that environment, the
-// recipe consists of the three internal commands below. Lower it to ordinary
-// TikZ primitives so it uses the shared path/node renderer and remains useful
-// in diagrams without an axis.
-function lowerStandalonePgfplotsCustomLegends(source) {
-  const text = String(source || "");
-  let output = "";
-  let cursor = 0;
-  while (cursor < text.length) {
-    const start = text.indexOf("\\begingroup", cursor);
-    if (start === -1) {
-      output += text.slice(cursor);
-      break;
-    }
-    const end = findTexGroupEnd(text, start);
-    if (end === -1) {
-      output += text.slice(cursor);
-      break;
-    }
-    const lowered = lowerStandalonePgfplotsCustomLegendBlock(text.slice(start, end));
-    if (!lowered) {
-      output += text.slice(cursor, start + "\\begingroup".length);
-      cursor = start + "\\begingroup".length;
-      continue;
-    }
-    output += text.slice(cursor, start);
-    output += lowered;
-    cursor = end;
-  }
-  return output;
-}
-
-function findTexGroupEnd(source, start) {
-  let depth = 0;
-  const commandPattern = /\\(?:begin|end)group\b/g;
-  commandPattern.lastIndex = start;
-  for (let match = commandPattern.exec(source); match; match = commandPattern.exec(source)) {
-    if (match[0] === "\\begingroup") depth += 1;
-    else depth -= 1;
-    if (depth === 0) return commandPattern.lastIndex;
-  }
-  return -1;
-}
-
-function lowerStandalonePgfplotsCustomLegendBlock(block) {
-  const initializer = block.indexOf(PGFPLOTS_CUSTOM_LEGEND_INITIALIZER);
-  const renderer = block.lastIndexOf(PGFPLOTS_CUSTOM_LEGEND_RENDERER);
-  if (initializer === -1 || renderer === -1 || renderer < initializer) return null;
-
-  let cursor = skipWhitespace(block, initializer + PGFPLOTS_CUSTOM_LEGEND_INITIALIZER.length);
-  const options = extractBalanced(block, cursor, "[", "]");
-  if (!options) return null;
-  const optionMap = parseOptions(options.content);
-  const entries = splitLegendEntries(optionMap["legend entries"] || "");
-  const legendStyle = parseOptions(stripSingleOuterBraces(optionMap["legend style"] || ""));
-  const point = parseStandaloneLegendPoint(legendStyle.at);
-  if (!entries.length || !point) return null;
-
-  cursor = options.end;
-  const samples = [];
-  while (cursor < renderer) {
-    const image = block.indexOf(PGFPLOTS_CUSTOM_LEGEND_IMAGE, cursor);
-    if (image === -1 || image >= renderer) break;
-    const argumentStart = skipWhitespace(block, image + PGFPLOTS_CUSTOM_LEGEND_IMAGE.length);
-    const argument = extractBalanced(block, argumentStart, "{", "}");
-    if (!argument) return null;
-    samples.push(argument.content.trim());
-    cursor = argument.end;
-  }
-  if (samples.length !== entries.length) return null;
-  return renderStandalonePgfplotsLegend({ entries, samples, point, anchor: legendStyle.anchor || "center" });
-}
-
-function parseStandaloneLegendPoint(value) {
-  const text = stripSingleOuterBraces(String(value || "")).trim();
-  const match = /^\(\s*([-+]?\d*\.?\d+)\s*,\s*([-+]?\d*\.?\d+)\s*\)$/.exec(text);
-  if (!match) return null;
-  const x = Number(match[1]);
-  const y = Number(match[2]);
-  return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
-}
-
-function renderStandalonePgfplotsLegend({ entries, samples, point, anchor }) {
-  const iconWidth = 0.72;
-  const iconHeight = 0.16;
-  const textGap = 0.26;
-  const xPadding = 0.19;
-  const yPadding = 0.12;
-  const rowHeight = 0.42;
-  // PGFPlots' default legend text uses \footnotesize rather than the picture's
-  // normal 10pt font. Its narrower measured box is important when anchoring a
-  // standalone legend at an absolute TikZ coordinate.
-  const textWidth = Math.max(...entries.map((entry) => estimateLegendEntryWidth(entry, 0.8)));
-  const width = xPadding * 2 + iconWidth + textGap + textWidth;
-  const height = yPadding * 2 + rowHeight * entries.length;
-  const box = standaloneLegendBox(point, anchor, width, height);
-  const commands = [
-    `\\draw[draw=black,fill=white,line width=0.4pt] (${formatStandaloneLegendNumber(box.left)},${formatStandaloneLegendNumber(box.top)}) rectangle (${formatStandaloneLegendNumber(box.right)},${formatStandaloneLegendNumber(box.bottom)});`
-  ];
-  entries.forEach((entry, index) => {
-    const y = box.top - yPadding - rowHeight * (index + 0.5);
-    const x0 = box.left + xPadding;
-    const x1 = x0 + iconWidth;
-    commands.push(...renderStandaloneLegendSample(samples[index], x0, x1, y, iconHeight));
-    commands.push(`\\node[anchor=west,inner sep=0pt,font=\\footnotesize] at (${formatStandaloneLegendNumber(x1 + textGap)},${formatStandaloneLegendNumber(y)}) {${entry}};`);
-  });
-  return `\n${commands.join("\n")}\n`;
-}
-
-function standaloneLegendBox(point, anchor, width, height) {
-  const normalized = String(anchor || "center").trim().toLowerCase();
-  const horizontal = normalized.includes("east") ? "east" : normalized.includes("west") ? "west" : "center";
-  const vertical = normalized.includes("south") ? "south" : normalized.includes("north") ? "north" : "center";
-  const left = horizontal === "east" ? point.x - width : horizontal === "west" ? point.x : point.x - width / 2;
-  const bottom = vertical === "north" ? point.y - height : vertical === "south" ? point.y : point.y - height / 2;
-  return { left, right: left + width, bottom, top: bottom + height };
-}
-
-function renderStandaloneLegendSample(style, x0, x1, y, height) {
-  const raw = String(style || "").trim();
-  if (/(?:^|,)\s*area legend\b/.test(raw)) {
-    return [`\\draw[${raw}] (${formatStandaloneLegendNumber(x0)},${formatStandaloneLegendNumber(y - height / 2)}) rectangle (${formatStandaloneLegendNumber(x1)},${formatStandaloneLegendNumber(y + height / 2)});`];
-  }
-  return [`\\draw[${raw}] (${formatStandaloneLegendNumber(x0)},${formatStandaloneLegendNumber(y)}) -- (${formatStandaloneLegendNumber(x1)},${formatStandaloneLegendNumber(y)});`];
-}
-
 function stripSingleOuterBraces(value) {
   const text = String(value || "").trim();
   const parsed = text.startsWith("{") ? extractBalanced(text, 0, "{", "}") : null;
   return parsed && parsed.end === text.length ? parsed.content.trim() : text;
-}
-
-function formatStandaloneLegendNumber(value) {
-  return String(Number(Number(value).toFixed(4)));
 }
 
 function applyDocumentFontPackageAliases(source, packages = []) {
@@ -10706,16 +10577,6 @@ function composePgfplotsNestedRoleStyles(inherited = {}, local = {}) {
     }
   }
   return combined;
-}
-
-function serializePgfplotsStyleOptions(options = {}) {
-  return Object.entries(options)
-    .filter(([key]) => !String(key).startsWith("__"))
-    .map(([key, value]) => {
-      if (value === true || value === undefined || value === null || value === "") return key;
-      return `${key}={${String(value)}}`;
-    })
-    .join(",");
 }
 
 function normalizePgfplotsAxisLineOptions(options = {}) {
