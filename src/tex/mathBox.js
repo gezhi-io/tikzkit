@@ -29,6 +29,15 @@ const scriptContext = (ctx, cramped = ctx.cramped) => ({ ...ctx, style: ctx.styl
 
 /** Returns null for unsupported syntax/fonts; never partially drops a formula. */
 export function layoutNativeMath(tex, options = {}) {
+  // TikZ scales an already typeset hbox. Select the original optical face
+  // and script sizes before magnifying the entire box, just as for text.
+  const zoom = options.geometricScale;
+  if (Number.isFinite(zoom) && zoom > 0 && zoom !== 1) {
+    const box = layoutNativeMath(tex, { ...options, geometricScale: 1,
+      fontSizePt: (options.fontSizePt ?? 10) / zoom,
+      baselineSkipPt: options.baselineSkipPt == null ? undefined : options.baselineSkipPt / zoom });
+    return box && scaleNativeMathBox(box, zoom);
+  }
   const source = String(tex || "");
   const base = nativeMathSize(Number(options.fontSizePt ?? 10));
   // TeX measures an ordinary math atom with the same TFM rules as a fraction
@@ -76,12 +85,59 @@ export function scaleNativeMathBox(box, scale) {
         : { width: item.width * scale, height: item.height * scale }) })) };
 }
 
+// TeX simplifies braces around one ordinary character, but a multi-atom
+// subformula or explicit glue interrupts the ligature program (TeX section 1186).
+function romanLetter(node, ctx) {
+  if (!node || ctx.textFace || ctx.operatorName) return null;
+  if (node.type === "ordgroup" && node.body.length === 1) return romanLetter(node.body[0], ctx);
+  if (node.type === "font" && (node.font === "mathrm" || node.font === "mathbf")) {
+    return romanLetter(node.body, { ...ctx, roman: node.font === "mathbf" ? "bold" : true, calligraphic: false });
+  }
+  if (node.type === "supsub") {
+    const letter = romanLetter(node.base, ctx);
+    if (letter && !letter.script) return { ...letter, script: node, scriptContext: ctx };
+  }
+  if (!ctx.roman || !["mathord", "textord"].includes(node.type) || !/^[A-Za-z0-9]$/.test(node.text)) return null;
+  return { box: glyph(node.text, ctx, false), ctx };
+}
+
+function mathEntries(nodes, ctx) {
+  const entries = [];
+  let previous;
+  for (const node of nodes) {
+    const letter = romanLetter(node, ctx);
+    if (!letter) {
+      entries.push({ node, box: build(node, ctx) });
+      previous = null;
+      continue;
+    }
+    let box = letter.box;
+    if (previous && previous.font === box.font) {
+      const font = box.font;
+      const ligature = font.ligatures[previous.glyph]?.[box.glyph];
+      if (ligature) {
+        entries.pop();
+        box = fontGlyph(font, ligature, letter.ctx, "ord");
+      } else {
+        // make_ord (TeX sections 752-755) suppresses the internal italic correction
+        // in a text family even when this particular pair has no TFM kern.
+        previous.width += (font.kern[previous.glyph]?.[box.glyph] ?? 0) * fontSize(ctx) - previous.italic;
+        previous.italic = 0;
+        previous.glyph = null; // pair already shaped, including a scripted right letter
+      }
+    }
+    previous = letter.script ? null : box;
+    entries.push({ node, box: letter.script ? scripts(letter.script, letter.scriptContext, box) : box });
+  }
+  return entries;
+}
+
 function list(nodes, ctx) {
-  const entries = nodes.map(node => build(node, ctx));
+  const entries = mathEntries(nodes, ctx);
   // TeX classifies a binary operator by neighboring math atoms. Explicit
   // glue and kerns advance the cursor but do not count as either neighbor.
   let lastAtom;
-  for (const entry of entries) {
+  for (const { box: entry } of entries) {
     if (!entry.atom) continue;
     if (entry.atom === "bin" && (!lastAtom || ["bin", "op", "rel", "open", "punct"].includes(lastAtom.atom))) {
       entry.atom = "ord";
@@ -94,7 +150,7 @@ function list(nodes, ctx) {
   const box = empty();
   box.paragraphParts = [];
   let previous;
-  for (const [index, entry] of entries.entries()) {
+  for (const { node, box: entry } of entries) {
     const spacingCtx = entry.spacingContext || ctx;
     let mu = spacing[previous?.atom]?.[entry.atom] || 0;
     if (spacingCtx.style >= 2 && !(mu === 3 && (previous?.atom === "op" || entry.atom === "op"))) mu = 0;
@@ -115,7 +171,7 @@ function list(nodes, ctx) {
         box.width += kernWidth;
       }
     }
-    if (["styling", "color"].includes(nodes[index].type) && entry.paragraphGlues) {
+    if (["styling", "color"].includes(node.type) && entry.paragraphGlues) {
       (box.paragraphGlues ||= []).push(...entry.paragraphGlues.map(glue => ({
         ...glue, itemIndex: glue.itemIndex + box.items.length
       })));
@@ -128,7 +184,7 @@ function list(nodes, ctx) {
     if (glueWidth || kernWidth) box.paragraphParts.push({ width: glueWidth + kernWidth,
       stretch: mu >= 4 ? (mu === 4 ? 2 : 5) * parameter(ctx, "QUAD") / 18 : 0,
       shrink: mu === 4 ? 4 * parameter(ctx, "QUAD") / 18 : 0, glue: true });
-    if (["styling", "color"].includes(nodes[index].type) && entry.paragraphParts) {
+    if (["styling", "color"].includes(node.type) && entry.paragraphParts) {
       box.paragraphParts.push(...entry.paragraphParts);
     } else box.paragraphParts.push({ ...entry,
       breakPenalty: entry.atom === "bin" ? 700 : entry.atom === "rel" ? 500 : undefined });
@@ -137,7 +193,7 @@ function list(nodes, ctx) {
     previous = entry.atom ? entry : previous && { ...previous, glyph: null };
   }
   if (entries.length === 1) Object.assign(box, {
-    atom: entries[0].atom, character: entries[0].character, italic: entries[0].italic
+    atom: entries[0].box.atom, character: entries[0].box.character, italic: entries[0].box.italic
   });
   return box;
 }
@@ -188,11 +244,15 @@ function glyph(text, ctx, mathItalic, atom = "ord") {
   const size = fontSize(ctx);
   const font = roles.map(role => nativeMathFont(role, size)).find(font => font.glyphs[char]);
   if (!font) unsupported();
-  const metrics = font;
-  const [advance, height, depth, italic] = metrics.glyphs[char].map(value => value * size);
+  return fontGlyph(font, char, ctx, atom);
+}
+
+function fontGlyph(font, char, ctx, atom) {
+  const size = fontSize(ctx);
+  const [advance, height, depth, italic] = font.glyphs[char].map(value => value * size);
   return { width: advance + (ctx.textFace ? 0 : italic), height, depth, italic, character: true, atom, glyph: char, font,
-    items: [{ type: "glyph", text: char, family: metrics.family, style: metrics.style,
-      weight: metrics.weight, size, color: ctx.color, x: 0, y: 0 }] };
+    items: [{ type: "glyph", text: char, family: font.family, style: font.style,
+      weight: font.weight, size, color: ctx.color, x: 0, y: 0 }] };
 }
 
 function build(node, ctx) {
@@ -290,9 +350,12 @@ function build(node, ctx) {
     }
     case "kern": return { ...empty(), width: dimension(node.dimension, ctx), atom: null };
     case "spacing":
-      if ([" ", "~", "\\ ", "\\space", "\\nobreakspace"].includes(node.text)) return {
-        ...empty(), width: nativeMathFont(ctx.textFace || "CMR", fontSize(ctx)).parameters.SPACE * fontSize(ctx), atom: null
-      };
+      if ([" ", "~", "\\ ", "\\space", "\\nobreakspace"].includes(node.text)) {
+        // An explicit control space in math uses the surrounding text font,
+        // not the script-size math alphabet selected for the next letter.
+        const size = ctx.textFace ? fontSize(ctx) : ctx.base;
+        return { ...empty(), width: nativeMathFont(ctx.textFace || "CMR", size).parameters.SPACE * size, atom: null };
+      }
       return unsupported();
     case "op": {
       if (!node.symbol && node.body?.length === 1 && node.body[0].type === "operatorname") {
@@ -476,7 +539,7 @@ function fraction(node, ctx) {
   return box;
 }
 
-function scripts(node, ctx) {
+function scripts(node, ctx, shapedBase) {
   let accentee = node.base;
   // TeX section 1186 removes braces around a lone accent noad before
   // attaching scripts; KaTeX retains an ordgroup in that spelling.
@@ -484,7 +547,7 @@ function scripts(node, ctx) {
   if (accentee?.type === "accent" && accentee.label === "\\hat" && singleAccentCharacter(accentee.base, ctx)) {
     return accent(accentee, ctx, node);
   }
-  const base = node.base ? build(node.base, ctx) : empty();
+  const base = shapedBase ?? (node.base ? build(node.base, ctx) : empty());
   if (base.atom === "op" && typeof base.sideScripts !== "boolean") return unsupported();
   const subCtx = scriptContext(ctx, true);
   const supCtx = scriptContext(ctx);

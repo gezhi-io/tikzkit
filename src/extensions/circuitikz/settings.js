@@ -5,6 +5,8 @@ import { normalizeColor } from "../../engine/colors.js";
 // A setter in a scope or a to[...] affects just that scope or component.
 const keys = new Set(["bipoles/length", "bipoles/thickness", "bipoles/border margin",
   "bipoles/capacitor/width", "bipoles/capacitor/height", "capacitors/scale", "capacitors/thickness",
+  "bipoles/vcapacitor/width", "bipoles/vcapacitor/height", "bipoles/vcapacitor/tunable width",
+  "capacitors/modifier thickness",
   "capacitors/fill", "bipoles/resistor/width", "bipoles/resistor/height", "bipoles/generic/width",
   "bipoles/generic/height", "resistors/zigs", "resistors/zigzag stub", "resistors/scale",
   "resistors/thickness", "resistors/fill", "resistors/modifier thickness", "wiper start arrow", "wiper end arrow",
@@ -47,10 +49,14 @@ export function withCircuitikzKeys(state, options) {
     let stored = value;
     if (key === "color" && (stored === true || stored === "")) continue;
     if (key.endsWith("/.initial") && (sourceKey.test(key.slice(0, -9)) || passiveVoltageKey.test(key.slice(0, -9)))) key = key.slice(0, -9);
-    if (key === "capacitors/width") key = "bipoles/capacitor/width";
-    if (key === "capacitors/height") key = "bipoles/capacitor/height";
     // pgfcircbipoles.tex sets each family register at the point the class
     // key is executed. A later component-specific setting overrides just one.
+    if (key === "capacitors/width" || key === "capacitors/height") {
+      if (result === state) result = { ...state };
+      const field = key.slice("capacitors/".length);
+      result["bipoles/vcapacitor/" + field] = stored;
+      key = "bipoles/capacitor/" + field;
+    }
     if (key === "resistors/width" || key === "wiper pos") {
       if (result === state) result = { ...state };
       const field = key === "wiper pos" ? key : "width";
@@ -96,8 +102,8 @@ export function fixedBipoleClass(name, keys = {}, variables, shapeScale = 1) {
     return Number.isFinite(value) && value >= 0 ? value : fallback;
   };
   const length = parseDimension(String(keys["bipoles/length"] ?? "1.4cm"), variables);
-  return { number, rlen: (Number.isFinite(length) && length >= 0 ? length : 1.4) *
-    number(name + "/scale", 1) * shapeScale,
+  const unscaledRlen = Number.isFinite(length) && length >= 0 ? length : 1.4;
+  return { number, unscaledRlen, rlen: unscaledRlen * number(name + "/scale", 1) * shapeScale,
     thickness: number(name + "/thickness", number("bipoles/thickness", 2)),
     fill: normalizeColor(String(keys[name + "/fill"] ?? "none")) };
 }

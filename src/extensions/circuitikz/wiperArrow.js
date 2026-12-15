@@ -46,7 +46,7 @@ function slimTerminal(anchor, other, name, d, canvasScale, headStyle, subtype) {
 
 // Anchors are in scene cm; lineWidth is the incoming wire pen in scene-style
 // units. Only a backend canvas scale enlarges the physical .28pt tip constant.
-export function resistorModifierArrowItems(from, to, settings, pathStyle, subtype) {
+export function modifierArrowItems(from, to, settings, pathStyle, subtype) {
   const canvas = nonnegative(settings.canvasScale, 1) || 1;
   const drawnPt = cmPerPt * TIKZ_UNIT * canvas;
   const wirePt = pgfFixedPoint(nonnegative(pathStyle.lineWidth, .4 * drawnPt) / drawnPt);
@@ -76,7 +76,7 @@ export function resistorModifierArrowItems(from, to, settings, pathStyle, subtyp
 
 export function potentiometerWiperItems({ wiper, tip }, settings = {}, pathStyle = {}) {
   const european = settings.kind === "european", explicit = Number.isFinite(settings.wiperThickness);
-  return resistorModifierArrowItems(wiper, tip, {
+  return modifierArrowItems(wiper, tip, {
     canvasScale: settings.canvasScale, color: settings.color, headFill: settings.wiperHeadFill,
     bodyFactor: explicit ? settings.wiperThickness : european ? 1 : nonnegative(settings.thickness, 2),
     modifierFactor: explicit || european ? 1 : nonnegative(settings.modifierThickness, 1),

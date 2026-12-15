@@ -87,7 +87,7 @@ export function measureMathBoxPt(tex, options = {}) {
   const extraScale = finitePositiveScale(options.scale);
   const baseMathSizePt = font.sizePt * extraScale;
   const native = layoutNativeMath(source, { fontSizePt: baseMathSizePt, displayMode, mathVersion,
-    preferNativeMath: options.preferNativeMath,
+    preferNativeMath: options.preferNativeMath, geometricScale: font.geometricScale,
     mathExtension: font.mathExtension, baselineSkipPt: font.baselineSkipPt * extraScale });
   if (native) return {
     widthPt: native.width, heightPt: native.height, depthPt: native.depth, baselinePt: native.height,
@@ -149,7 +149,7 @@ export function renderMathNode(item, math, unit, options = {}, deps = {}) {
   const sourceTex = mathVersion === "sans" ? originalMathTex(item, tex) : tex;
   const contentScale = (math.scale || 1) * textFontScale(item, math);
   const native = layoutNativeMath(tex, { fontSizePt: 10 * contentScale, displayMode: math.displayMode, mathVersion,
-    preferNativeMath: item.style?.preferNativeMath,
+    preferNativeMath: item.style?.preferNativeMath, geometricScale: item.font?.geometricScale,
     mathExtension: item.font?.mathExtension, baselineSkipPt: item.font?.baselineSkipPt });
   if (native) {
     const fittedSize = fitFontSizeToBox(10 * contentScale * unit / TEX_PT_PER_CM, item.fitBox, unit, [mathFitText(tex)]);

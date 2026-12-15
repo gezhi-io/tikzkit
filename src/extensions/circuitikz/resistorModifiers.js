@@ -1,8 +1,9 @@
 import { tikzBoolean } from "../../engine/options.js";
 import { lineToCommand, moveToCommand } from "../../engine/pathBuilder.js";
 import { potentiometerBodyItem, potentiometerGeometry, potentiometerSettings } from "./potentiometers.js";
-import { resistorBodyPath, resistorBodyRegisters, resistorCompassAnchors, resistorLocalPoint, scaledRegister } from "./resistorBody.js";
-import { potentiometerWiperItems, resistorModifierArrowItems } from "./wiperArrow.js";
+import { bipoleCompassAnchors, bipoleFrame, scaledRegister } from "./bipoleGeometry.js";
+import { resistorBodyPath, resistorBodyRegisters } from "./resistorBody.js";
+import { potentiometerWiperItems, modifierArrowItems } from "./wiperArrow.js";
 
 // The shorthand selects the current region; the explicit names never do.
 const aliases = new Map();
@@ -31,12 +32,12 @@ function diagonalResistor(spec, geometry, region, context) {
   const half = halfHeight("height", european ? (sensor ? .428 : .7) : .6);
   const along = factor => cm(scaledRegister(factor, Math.trunc(width / 2)));
   const normal = factor => cm(scaledRegister(factor, half));
-  const point = resistorLocalPoint(geometry, inverted, mirrored);
+  const { point } = bipoleFrame(geometry, inverted, mirrored);
   const prefix = "circuitikz-" + spec.family;
 
   // The compass anchors describe the saved envelope, not the painted body.
   // The European sensor also extends its numeric lower label border by 20%.
-  const compass = resistorCompassAnchors(point, geometry.mid, along(1), normal(1), normal(1));
+  const compass = bipoleCompassAnchors(point, geometry.mid, along(1), normal(1), normal(1));
   const down = european && sensor ? 1.2 : 1;
   const wiperX = sensor ? (european ? -1 : -.9) : (european ? -.5 : -.4);
   const tipX = european ? (sensor ? 1 : .5) : .4;
@@ -62,7 +63,7 @@ function diagonalResistor(spec, geometry, region, context) {
     // then restores the recorded pen, not the box ink or the deferred wire
     // stroke. An unfilled zigzag leaves the original backend fill intact.
     const headFill = context.color ?? (european && body.style.fill !== "none" ? context.currentColor : context.headFill);
-    items.push(...resistorModifierArrowItems(from, to, { headFill, canvasScale: context.canvasScale,
+    items.push(...modifierArrowItems(from, to, { headFill, canvasScale: context.canvasScale,
       bodyFactor: settings.thickness, modifierFactor: settings.modifierThickness,
       startTip: keys["tunable start arrow"], endTip: keys["tunable end arrow"],
       join: body.style.lineJoin ?? "miter" }, style, prefix + "-modifier"));

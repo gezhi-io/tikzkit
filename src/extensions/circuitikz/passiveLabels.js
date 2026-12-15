@@ -93,13 +93,16 @@ function straightAnchor(direction, side) {
  * textBox is the natural single-line width, ascent and depth BEFORE the strut.
  */
 export function passiveLabelLayout({
-  mid, u, localDelta, coordinateTransform = identity, side, halfNormal, borderMargin = 1.1,
+  mid, u, localDelta, coordinateTransform = identity, transformShape = false, side, halfNormal, borderMargin = 1.1,
   align = "straight", ex, em, baselineSkip, textBox, labelDistance = 0, lineWidth = .4 / PT_PER_CM
 } = {}) {
   if (![mid?.x, mid?.y].every(validLength) || ![u?.x, u?.y].every(Number.isFinite) ||
       Math.abs(Math.hypot(u.x, u.y) - 1) > 1e-8 || (side !== 1 && side !== -1) ||
       !["straight", "rotate", "smart"].includes(align)) return null;
   const { a, b, c, d, x = 0, y = 0, e = x, f = y } = coordinateTransform ?? {};
+  // A single body half-height represents a transformed border only under
+  // uniform positive zoom. Other shape transforms need a local border ray.
+  if (transformShape && (a !== d || a <= 0 || b !== 0 || c !== 0)) return null;
   if (![a, b, c, d].every(Number.isFinite) || ![e, f].every(validLength) ||
       (!localDelta && (a !== 1 || b !== 0 || c !== 0 || d !== 1))) return null;
   const delta = localDelta ?? u;
@@ -135,8 +138,8 @@ export function passiveLabelLayout({
   // shape anchor and reflect the symmetric body. Neither flips the label side.
   let attachment = frame.lookup(polar(direction + side * 90, times(borderMargin, sp(halfNormal))));
   function shift(angle, radius) {
-    // Only the TikZ calc displacement goes through the ordinary coordinate
-    // matrix. The bipole shape and the label node both reset nontranslations.
+    // pgfcirclabel.tex cancels zoom in the calc displacement, even when
+    // transform shape is set. The saved body height already includes zoom.
     const offset = linear(coordinateTransform, polar(angle, radius));
     const start = frame.lookup(attachment);
     attachment = { x: start.x + offset.x, y: start.y + offset.y };
@@ -175,6 +178,7 @@ export function passiveLabelLayout({
   const cos = pgfCos(rotation), sin = pgfCos(rotation - 90);
   function at(x, y) {
     x -= anchorX; y -= anchorY;
+    if (transformShape) { x = times(a, x); y = times(d, y); }
     return { x: mid.x + (attachment.x + times(cos, x) - times(sin, y)) / SP_PER_CM,
       y: mid.y + (attachment.y + times(sin, x) + times(cos, y)) / SP_PER_CM };
   }
@@ -185,6 +189,7 @@ export function passiveLabelLayout({
       southWest: at(-hw, cy - hh), northEast: at(hw, cy + hh) },
     options: {
       anchor: "base", ...(rotated ? { rotate: rotation } : {}),
+      ...(transformShape ? { "transform shape": true } : {}),
       "inner sep": `${inner / SP_PER_CM}cm`, "outer sep": rotated ? `${outer / SP_PER_CM}cm` : "0pt",
       "tikzkit native math": true, "tikzkit tex node anchors": true, "tikzkit layout bbox": true,
       "tikzkit layout bbox top padding": `${(boxHt - ht) / SP_PER_CM}cm`,

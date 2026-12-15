@@ -10,6 +10,37 @@ import { layoutNativeText } from "../src/tex/textBox.js";
 const close = (value, expected) => assert.ok(Math.abs(value - expected) < .001,
   `${value} != MacTeX ${expected}pt`);
 
+test("native roman math words reserve italic corrections only at run boundaries", () => {
+  // pdfTeX hbox widths in sp, OT1 cmr10/cmr7 and cmbx10. The second column
+  // includes a terminal correction even when the final glyph is a ligature.
+  for (const [tex, sp] of [
+    ["C_{\\mathrm{default}}", 2089969], ["C_{\\mathrm{compact}}", 2414464],
+    ["C_{\\mathrm{legacy}}", 1920438], ["C_{\\mathrm{narrow}}", 2089739],
+    ["C_{\\mathrm{long\\ label}}", 2781510],
+    ["\\mathrm{fa}", 527931], ["\\mathrm{af}", 578904], ["\\mathrm{Wa}", 946633],
+    ["\\mathrm{f}a", 597639], ["\\mathrm{f\\,a}", 688128], ["\\mathrm{f{}a}", 578904],
+    ["\\mathbf{fa}", 596646], ["fa", 737814], ["\\mathrm{f}\\mathrm{a}", 527931],
+    ["\\mathrm{f}\\mathrm{ab}", 942994], ["\\mathrm{f_i}", 381385], ["\\mathrm{fa_k}", 836043],
+    ["\\mathrm{fi_k}", 672202], ["\\mathrm{ff}", 433268], ["\\mathrm{office}", 1456358]
+  ]) {
+    const box = layoutNativeMath(tex);
+    assert.ok(box, tex);
+    close(box.width, sp / 65536);
+  }
+  const word = layoutNativeMath("C_{\\mathrm{default}}");
+  close(word.items[4].x, 1153346 / 65536);
+  const office = layoutNativeMath("\\mathrm{office}");
+  assert.deepEqual(office.items.map(g => g.text), ["o", "\ufb03", "c", "e"]);
+});
+
+test("transform shape scales the completed math box without changing optical faces", () => {
+  const tex = "C_{\\mathrm{default}}";
+  const plain = layoutNativeMath(tex);
+  const zoom = layoutNativeMath(tex, { fontSizePt: 20, geometricScale: 2 });
+  close(zoom.width, plain.width * 2);
+  assert.deepEqual(zoom.items.slice(0, 2).map(g => [g.family, g.size]), [["TikZKitCMMI10", 20], ["TikZKitCMR7", 14]]);
+});
+
 test("literal node hboxes preserve native sentence and abbreviation spacing", () => {
   close(layoutNativeText("Env. 1").width, 29.5834);
   const word = layoutNativeText("E.").width;

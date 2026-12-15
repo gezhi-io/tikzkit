@@ -635,7 +635,7 @@ export function estimateFormulaBox(tex, options = {}) {
   const optionScale = Number(options.scale) > 0 ? Number(options.scale) : 1;
   const scale = optionScale * normalized.scale;
   const native = layoutNativeMath(normalized.tex, { fontSizePt: 10 * scale, displayMode,
-    preferNativeMath: options.preferNativeMath,
+    preferNativeMath: options.preferNativeMath, geometricScale: options.geometricScale,
     mathVersion: options.mathVersion, mathExtension: options.mathExtension, baselineSkipPt: options.baselineSkipPt });
   if (native) return { width: native.width / TEX_PT_PER_CM,
     height: native.height / TEX_PT_PER_CM, depth: native.depth / TEX_PT_PER_CM,
