@@ -1,3 +1,25 @@
+export const literalEnvs = new Set(["filecontents", "filecontents*", "verbatim", "verbatim*", "lstlisting", "minted"]);
+
+export function nextToken(tokens, i) {
+  while (tokens[i]?.type === "space" || tokens[i]?.type === "comment") i++;
+  return i;
+}
+
+export function environment(tokens, i) {
+  const open = nextToken(tokens, i + 1);
+  if (tokens[open]?.value !== "{" || tokens[open + 2]?.value !== "}") return null;
+  return tokens[open + 1].value;
+}
+
+// Skip the raw body, including unbalanced braces and backslashes in samples.
+export function literalEnvironmentEnd(text, tokens, i, env) {
+  const stop = "\\end{" + env + "}";
+  const end = text.indexOf(stop, tokens[i].end);
+  if (end < 0) return tokens.length;
+  while (tokens[i + 1]?.start < end + stop.length) i++;
+  return i;
+}
+
 export function tokenizeTikzLikeSource(source, { texTrivia = false } = {}) {
   const tokens = [];
   const text = String(source || "");

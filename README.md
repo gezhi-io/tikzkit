@@ -43,6 +43,10 @@ Use `tikzToSvg(source)` for synchronous rendering. The package also exports
 The SVG canvas is transparent by default. Pass
 `{ background: "white" }` as the second argument for a white canvas.
 
+In this checkout, you can also [build a personal TikZ library](docs/custom-libraries.md)
+and reuse its colors, styles and commands with `\usetikzlibrary{gezhi}`.
+This feature is not in npm 1.0.0.
+
 ## Examples
 
 The following images were rendered by TikZKit itself.

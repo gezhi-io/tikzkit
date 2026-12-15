@@ -20,8 +20,18 @@ export async function runCli(argv = process.argv.slice(2), io = {}) {
     return 0;
   }
   const source = await filesystem.readTextFile(parsed.input, "utf8");
+  const customLibraries = new Map();
+  for (const [name, path] of parsed.libraryFiles || []) {
+    try {
+      customLibraries.set(name, await filesystem.readTextFile(path, "utf8"));
+    } catch (error) {
+      stderr.write("Cannot read TikZ library '" + name + "': " + error.message + "\n");
+      return 1;
+    }
+  }
   const convertTikzToSvg = io.convertTikzToSvg || tikzToSvgAsync;
   const result = await convertTikzToSvg(source, {
+    ...(customLibraries.size && { customLibraries }),
     strict: parsed.strict,
     mathRenderer: parsed.mathRenderer,
     pgfplotsTableResolver: filesystem.createLocalTableResolver(parsed.input),
@@ -52,6 +62,7 @@ export function parseCliArgs(argv = []) {
       help: { type: "boolean", short: "h" },
       output: { type: "string", short: "o" },
       strict: { type: "boolean" },
+      library: { type: "string", multiple: true },
       "math-renderer": { type: "string" },
       "svg-text-math": { type: "boolean" },
       unit: { type: "string" },
@@ -70,9 +81,18 @@ export function parseCliArgs(argv = []) {
   }
   const unit = numericOption(values.unit, "--unit", true);
   const margin = numericOption(values.margin, "--margin", false);
+  const libraryFiles = new Map();
+  for (const entry of values.library || []) {
+    const match = /^([a-zA-Z0-9][a-zA-Z0-9._-]*)=(.+)$/.exec(entry);
+    if (!match || !match[2].trim()) throw new TypeError("--library requires name=path.");
+    const [, name, path] = match;
+    if (libraryFiles.has(name)) throw new TypeError("Duplicate --library name: " + name);
+    libraryFiles.set(name, path);
+  }
   return {
     input,
     output,
+    ...(libraryFiles.size && { libraryFiles }),
     strict: Boolean(values.strict),
     mathRenderer,
     unit,
@@ -84,6 +104,7 @@ export function parseCliArgs(argv = []) {
 export function usageText() {
   return [
     "Usage: tikz2svg input.tikz [-o output.svg] [--strict]",
+    "       [--library name=path] (repeat for each personal TikZ library)",
     "       [--math-renderer katex|svg-text] [--svg-text-math] [--unit pxPerCm] [--margin px]",
     ""
   ].join("\n");

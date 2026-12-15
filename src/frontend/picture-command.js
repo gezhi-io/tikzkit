@@ -1,18 +1,8 @@
-import { tokenizeTikzLikeSource } from "./lexer.js";
+import { environment, literalEnvironmentEnd, literalEnvs, nextToken, tokenizeTikzLikeSource } from "./lexer.js";
+
+export { literalEnvs };
 
 const pictureEnvs = new Set(["tikzpicture", "circuitikz"]);
-export const literalEnvs = new Set(["filecontents", "filecontents*", "verbatim", "verbatim*", "lstlisting", "minted"]);
-
-function nextToken(tokens, i) {
-  while (tokens[i]?.type === "space" || tokens[i]?.type === "comment") i++;
-  return i;
-}
-
-function environment(tokens, i) {
-  const open = nextToken(tokens, i + 1);
-  if (tokens[open]?.value !== "{" || tokens[open + 2]?.value !== "}") return null;
-  return tokens[open + 1].value;
-}
 
 // A TeX group shields every delimiter inside it, including ] and ;.
 // The lexer leaves escaped control symbols (e.g. \; and \}) indivisible.
@@ -80,10 +70,7 @@ function scanPictures(text, diagnostics, includeEnvironments) {
     if (v === "\\begin" || v === "\\end") {
       const env = environment(tokens, i);
       if (v === "\\begin" && literalEnvs.has(env)) {
-        const stop = "\\end{" + env + "}";
-        const end = text.indexOf(stop, tokens[i].end);
-        if (end < 0) break;
-        while (tokens[i + 1]?.start < end + stop.length) i++;
+        i = literalEnvironmentEnd(text, tokens, i, env);
       } else if (pictureEnvs.has(env)) {
         if (v === "\\begin") {
           if (!pictures && env === "tikzpicture") beginIndex = tokens[i].start;

@@ -387,6 +387,9 @@ function semanticRow(primary, metadata, status) {
 }
 
 function renderDependency(entry) {
+  if (entry.kind === "tikz-library" && entry.implementationStatus === "custom") {
+    return semanticRow("tikz-library: " + entry.name, ["Embedded: " + entry.lookup], "custom");
+  }
   return semanticRow(
     `${entry.kind}: ${entry.name}`,
     [

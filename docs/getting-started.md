@@ -99,6 +99,9 @@ render();
 Then run `npm run dev` and open the URL printed by Vite. The repository also
 contains a ready-to-run consumer in `examples/npm-browser-demo`.
 
+For reusable commands, colors and styles, see
+[Personal TikZ libraries](custom-libraries.md) in the repository version.
+
 ## 4. Render a PGFPlots Chart
 
 TikZKit accepts a growing subset of PGFPlots. This equal-grid stacked-area

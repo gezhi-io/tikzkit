@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { findTopLevel, splitTopLevel } from "../src/engine/options.js";
 import { collectTexPackages } from "../src/packages/declarations.js";
 import { collectPgfplotsLibraries } from "../src/pgfplots/axisOptions.js";
-import { collectTikzLibraries } from "../src/tikz/libraries/declarations.js";
+import { prepareDocumentLibraries } from "../src/frontend/latex-shell.js";
 import { MATH_FALLBACK_NAMED_OPERATORS } from "../src/tikz/text.js";
 
 const THIS_FILE = fileURLToPath(import.meta.url);
@@ -196,6 +196,8 @@ const ENVIRONMENT_OWNERS = {
   bchart: owner("src/packages/bchart.js", "partial"),
   circuitikz: owner("src/packages/circuitikz.js", "partial"),
   document: owner("src/frontend/latex-shell.js", "stable"),
+  filecontents: owner("src/frontend/latex-shell.js", "partial"),
+  "filecontents*": owner("src/frontend/latex-shell.js", "partial"),
   groupplot: owner("src/pgfplots/axisEnvironment.js", "partial"),
   loglogaxis: owner("src/pgfplots/axisEnvironment.js", "partial"),
   preview: owner("src/packages/preview.js", "stable"),
@@ -220,7 +222,9 @@ export function auditTikzSource(source, options = {}) {
   const localSourceResolver = options.localSourceResolver || resolveWithKpsewhich;
 
   const declarations = collectDeclarations(cleanSource, lineStarts).map((entry) => applyReview(entry, review));
-  const dependencies = collectDependencies(cleanSource, localSourceResolver, review);
+  const libraryDiagnostics = [];
+  const { libraries } = prepareDocumentLibraries(source, undefined, libraryDiagnostics);
+  const dependencies = collectDependencies(cleanSource, libraries, localSourceResolver, review);
   const commands = collectCommands(cleanSource, lineStarts, declarations, review, localSourceResolver);
   const environments = collectEnvironments(cleanSource, lineStarts, review);
   const optionGroups = collectOptionGroups(cleanSource, lineStarts);
@@ -238,7 +242,7 @@ export function auditTikzSource(source, options = {}) {
       feature.reviewStatus = bindingStatus;
     }
   }
-  const gate = buildGate({ dependencies, features, review, binding, bindingStatus });
+  const gate = buildGate({ dependencies, features, review, binding, bindingStatus, libraryDiagnostics });
 
   return {
     schemaVersion: AUDIT_SCHEMA_VERSION,
@@ -298,13 +302,13 @@ export function createReviewBinding(source, review = {}, options = {}) {
   };
 }
 
-function collectDependencies(source, resolver, review) {
+function collectDependencies(source, libraries, resolver, review) {
   const packages = collectTexPackages(source).map((entry) => ({
     kind: "package",
     ...entry,
     lookup: `${entry.name}.sty`
   }));
-  const tikzLibraries = collectTikzLibraries(source).map((entry) => ({
+  const tikzLibraries = libraries.map((entry) => ({
     kind: "tikz-library",
     ...entry,
     implementationStatus: entry.status,
@@ -323,7 +327,7 @@ function collectDependencies(source, resolver, review) {
   }));
 
   return [...packages, ...tikzLibraries, ...pgfplotsLibraries].map((entry) => {
-    const resolved = resolver(entry.lookup, entry) || entry.localSource || null;
+    const resolved = entry.implementationStatus === "custom" ? null : resolver(entry.lookup, entry) || entry.localSource || null;
     const id = `dependency:${entry.kind}:${entry.name}`;
     const reviewed = localSourceWasReviewed({
       id,
@@ -864,8 +868,8 @@ function matchingReviewRule(featureId, rules = []) {
   return null;
 }
 
-function buildGate({ dependencies, features, review, binding, bindingStatus }) {
-  const blockers = [];
+function buildGate({ dependencies, features, review, binding, bindingStatus, libraryDiagnostics }) {
+  const blockers = libraryDiagnostics.filter(d => d.severity === "error").map(d => d.code + ": " + d.message);
   const todos = [];
   if (bindingStatus !== "current") {
     todos.push(`case: ${bindingStatus} review binding; inspect the current source, implementation, and evidence before --bind-review`);
@@ -878,7 +882,11 @@ function buildGate({ dependencies, features, review, binding, bindingStatus }) {
     if (dependency.implementationStatus === "unsupported") {
       blockers.push(`${dependency.id}: unsupported`);
     }
-    if (!dependency.localSourceFound) {
+    if (dependency.kind === "tikz-library" && dependency.implementationStatus === "custom") {
+      // The source binding covers this inline definition, not an installed
+      // package. Its commands, options and explicit review still count.
+      if (!dependency.localSourceReviewed) todos.push(dependency.id + ": embedded source not reviewed");
+    } else if (!dependency.localSourceFound) {
       blockers.push(`${dependency.id}: local MacTeX source not found (${dependency.lookup})`);
     } else if (!dependency.localSourceReviewed) {
       todos.push(`${dependency.id}: local source not reviewed`);

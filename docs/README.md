@@ -8,6 +8,8 @@ compatibility and QA documents when checking a specific feature.
 
 - [Getting started](getting-started.md): Node.js, browser, Markdown, and CLI
   examples.
+- [Personal TikZ libraries](custom-libraries.md): share the same TeX file
+  across the browser, Node.js, the CLI and native TeX.
 - [Public examples](examples.md): committed TikZ source, TikZKit output, and
   selected visual comparisons that are safe to link from GitHub or npm.
 - [Usage reference](usage.md): supported syntax and package-specific examples.

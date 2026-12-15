@@ -1,0 +1,18 @@
+% Personal TikZ library: \usetikzlibrary{gezhi}
+\usetikzlibrary{positioning,arrows.meta}
+\definecolor{gzInk}{HTML}{125A62}
+\definecolor{gzPaper}{HTML}{E3F6F1}
+\definecolor{gzAccent}{HTML}{B44324}
+\definecolor{gzPeach}{HTML}{FFEBDE}
+
+\tikzset{
+  gz step/.style={
+    draw=gzInk,fill=gzPaper,text=gzInk,thick,rounded corners=3pt,
+    minimum width=19mm,minimum height=8mm
+  },
+  gz result/.style={draw=gzAccent,fill=gzPeach,text=gzAccent},
+  gz link/.style={->,thick,draw=gzInk}
+}
+
+\newcommand{\gzstep}[3][]{\node[gz step,#1] (#2) {#3};}
+\newcommand{\gzlink}[2]{\draw[gz link] (#1) -- (#2);}

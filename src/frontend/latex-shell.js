@@ -11,7 +11,7 @@ import { preserveBchartFontStyleDeclarations } from "../extensions/bchart.js";
 import { renderChronologyDocument } from "../extensions/chronologyLayout.js";
 import { cmykToCss, normalizeColor, parseOptions, splitTopLevel, styleDefinitionsFromOptions } from "../engine/options.js";
 import { protectPlotMarkLists } from "./plot-mark-lists.js";
-import { collectTikzLibraries, stripTikzLibraryDeclarations } from "../tikz/libraries/declarations.js";
+import { loadTikzLibraries } from "./library-loader.js";
 import { lowerTikzmarkMathOverlays } from "../tikz/libraries/tikzmark.js";
 import { expandTikzGraphs } from "../tikz/libraries/graphs.js";
 import { renderNativeScatterLegend, renderNativeTextOnlyInsideLegend, renderNativeOutsideLineLegend } from "../tikz/libraries/datavisualizationLegend.js";
@@ -107,18 +107,32 @@ function isDelegatedMacro(name) {
   return KATEX_DELEGATED_MACROS.has(name) || EXTENSION_DELEGATED_MACROS.has(name);
 }
 
-export function preprocessTikzSource(source, options = {}) {
-  const diagnostics = [];
-  // Only the filename goes through TeX expansion. The body is literal input
-  // for the eventual reader, not document macros, packages or TikZ pictures.
+export function prepareDocumentLibraries(source, customLibraries, diagnostics) {
+  // Keep filecontents literal until its reader is selected. An unused
+  // library or data table must not install macros or contribute pictures.
   const fileBodies = new Map();
-  const protectedSource = replaceFilecontentsTables(String(source), (_name, body, opening, closing) => {
+  const embeddedLibraries = [];
+  const protectedSource = replaceFilecontentsTables(String(source), (name, body, opening, closing) => {
+    const library = /^tikzlibrary([^/\\]+)\.code\.tex$/.exec(texDataFilename(name));
+    if (library) {
+      embeddedLibraries.push([library[1], body]);
+      return "";
+    }
     const id = `tikzkit-filecontents:${fileBodies.size}`;
     fileBodies.set(id, body);
     return `${opening}\n${id}\n${closing}`;
   });
+  const loaded = loadTikzLibraries(protectedSource, customLibraries, embeddedLibraries, diagnostics);
+  return { ...loaded, protectedSource, fileBodies };
+}
+
+export function preprocessTikzSource(source, options = {}) {
+  const diagnostics = [];
+  // Load at the declaration site, before color, macro and style collection.
+  const { source: loaded, libraries, protectedSource, fileBodies } =
+    prepareDocumentLibraries(source, options.customLibraries, diagnostics);
   const leadingSpace = standaloneLeadingSpace(protectedSource);
-  let expanded = protectPlotMarkLists(stripTexComments(lowerLegacyTikzStyles(protectedSource)), extractBalanced);
+  let expanded = protectPlotMarkLists(stripTexComments(lowerLegacyTikzStyles(loaded)), extractBalanced);
   // `\the\numexpr` is plain e-TeX integer arithmetic and must be resolved
   // before any PGF/TikZ option or coordinate is parsed.
   expanded = expandTheNumexpr(expanded, diagnostics);
@@ -138,11 +152,9 @@ export function preprocessTikzSource(source, options = {}) {
   expanded = expandEventPeriodTimelineMacros(expanded, diagnostics);
   const packages = collectTexPackages(expanded);
   expanded = applyDocumentFontPackageAliases(expanded, packages);
-  const libraries = collectTikzLibraries(expanded);
   const pgfplotsLibraries = collectPgfplotsLibraries(expanded);
   const pgfplotsSet = collectPgfplotsSetOptions(expanded);
   expanded = pgfplotsSet.source;
-  expanded = stripTikzLibraryDeclarations(expanded);
   expanded = stripPgfLibraryDeclarations(expanded);
   const colorResult = collectColorDefinitions(expanded);
   const pgfplotsCycleLists = collectPgfplotsCycleLists(colorResult.source, colorResult.colors);

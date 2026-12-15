@@ -139,6 +139,13 @@ Code that is not part of the public package interface but needs a broad barrel f
 
 ## Frontend Document Adapter
 
+[`library-loader.js`](../src/frontend/library-loader.js) resolves personal
+library sources per document, before colors, macros and styles are collected.
+The [declaration scanner](../src/tikz/libraries/declarations.js) shares the
+same name and token rules with the catalog. Only the CLI or application reads
+external files. See [Personal TikZ libraries](custom-libraries.md) for the
+public contract and the later JavaScript preprocessing hook.
+
 LaTeX shell handling belongs in `src/frontend/latex-shell.js`. This layer collects package and library declarations, expands supported TeX-lite macros and environments, strips document wrappers, and lowers PGFPlots/data-visualization snippets into TikZ-compatible source before parsing.
 
 TikZ semantics still belong in `src/engine/` and `src/tikz/`. SVG output still belongs in `src/renderers/svg/`.

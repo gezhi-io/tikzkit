@@ -36,6 +36,27 @@ function fakeResolver(lookup) {
   return `/texlive/${lookup}`;
 }
 
+test("an embedded library is audited from its document, not the system TeX tree", () => {
+  const source = String.raw`\begin{filecontents*}{tikzlibrarycards.code.tex}
+\usetikzlibrary{positioning}
+\tikzset{card/.style={draw}}
+\end{filecontents*}
+\usetikzlibrary{cards}
+\begin{tikzpicture}\node[card] {A};\end{tikzpicture}`;
+  const result = auditTikzSource(source, { localSourceResolver(lookup) {
+    assert.notEqual(lookup, "tikzlibrarycards.code.tex");
+    return fakeResolver(lookup);
+  } });
+  assert.deepEqual(result.dependencies.map(d => [d.name, d.implementationStatus, d.localSource]), [
+    ["cards", "custom", null],
+    ["positioning", "builtin", "/texlive/tikzlibrarypositioning.code.tex"]
+  ]);
+  assert.deepEqual(result.gate.blockers, []);
+  assert.equal(result.gate.accepted, false);
+  const duplicate = auditTikzSource(source + source, { localSourceResolver: fakeResolver });
+  assert.ok(duplicate.gate.blockers.some(message => message.includes("custom-library-conflict")));
+});
+
 test("semantic audit inventories local dependencies, nested options, variables, numbers, and expressions", () => {
   const report = auditTikzSource(SOURCE, {
     sourcePath: "/tmp/example.tex",

@@ -1,0 +1,12 @@
+\documentclass[border=4pt]{standalone}
+\usepackage{tikz}
+\usetikzlibrary{gezhi}
+\begin{document}
+\begin{tikzpicture}
+  \gzstep{input}{TikZ}
+  \gzstep[right=8mm of input]{parse}{Parse}
+  \gzstep[right=8mm of parse,gz result]{output}{SVG}
+  \gzlink{input}{parse}
+  \gzlink{parse}{output}
+\end{tikzpicture}
+\end{document}
