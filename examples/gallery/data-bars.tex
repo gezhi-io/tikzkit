@@ -1,0 +1,14 @@
+\documentclass[border=4pt]{standalone}
+\usepackage{tikz}
+
+\begin{document}
+\begin{tikzpicture}
+  \foreach \stage/\amount/\row/\hue in {
+    Build/32/3/teal,Test/48/2/blue,Review/18/1/orange,Ship/8/0/violet}{
+    \node[left] at (0,\row) {\stage};
+    \fill[\hue!10] (0,\row-0.28) rectangle (5,\row+0.28);
+    \fill[\hue!80!black] (0,\row-0.28) rectangle (\amount/10,\row+0.28);
+    \node[right] at (5,\row) {\amount};
+  }
+\end{tikzpicture}
+\end{document}

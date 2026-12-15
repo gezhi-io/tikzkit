@@ -1,0 +1,15 @@
+\documentclass[border=4pt]{standalone}
+\usepackage{tikz}
+\usetikzlibrary{gezhi}
+
+\begin{document}
+\begin{tikzpicture}
+  \gzstep{source}{Notes}
+  \gzstep[right=9mm of source]{parse}{Parse}
+  \gzstep[right=15mm of parse,yshift=8mm,gz result]{web}{Web}
+  \gzstep[right=15mm of parse,yshift=-8mm,gz result]{print}{Print}
+  \gzlink{source}{parse}
+  \draw[gz link] (parse.east) -- ++(0.75,0) |- (web.west);
+  \draw[gz link] (parse.east) -- ++(0.75,0) |- (print.west);
+\end{tikzpicture}
+\end{document}

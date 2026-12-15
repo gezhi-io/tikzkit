@@ -1,8 +1,81 @@
 # Public Examples
 
-This page contains curated artifacts that are committed to the repository and
-can be linked from GitHub, npm, issues, and external documentation. The full
-comparison gallery is generated locally and is intentionally not committed.
+Choose a picture to open its SVG. The source links go to runnable TeX files.
+
+[Starter gallery](#starter-gallery) · [Flow diagrams](#aggregation-blocks) ·
+[Statistics](#pgfplots-boxplots) · [Polar plots](#polar-functions) ·
+[Timelines](#chronology) · [Circuits](#circuitikz-potentiometers) ·
+[Smooth curves](#smooth-curves) · [Area fills](#fill-between-curves)
+
+## Starter gallery
+
+These six examples run with TikZKit `1.0.0` and the repository version.
+From the repository root, after `npm install`, try:
+
+```sh
+node bin/tikz2svg.js examples/gallery/rosette.tex --strict -o rosette.svg
+```
+
+With the [npm package](getting-started.md#1-install), download the source
+you want and run `npx tikz2svg rosette.tex --strict -o rosette.svg` in the
+same directory. No TeX installation or extra data files are needed.
+
+### Loops and data
+
+| [Rosette source](../examples/gallery/rosette.tex) | [Data bars source](../examples/gallery/data-bars.tex) |
+| :---: | :---: |
+| [<img src="images/examples/rosette.png" width="275" alt="A ring of 24 teal petals and orange dots">](images/examples/rosette.svg) | [<img src="images/examples/data-bars.png" width="390" alt="Four stages and their values">](images/examples/data-bars.svg) |
+
+- **Rosette:** each iteration draws a cubic curve and a dot. Try
+  `{0,30,...,330}` for 12 petals. Stop before 360 degrees so the first
+  curve is not drawn twice.
+- **Data bars:** each entry is `stage/amount/row/color`. Change
+  `Review/18/1/orange` to `Review/40/1/teal`. The label and bar both use
+  `\amount`; dividing by ten maps a value of 50 to the full 5 cm track.
+
+### Coordinates and functions
+
+| [Unit circle source](../examples/gallery/unit-circle.tex) | [Damped wave source](../examples/gallery/damped-wave.tex) |
+| :---: | :---: |
+| [<img src="images/examples/unit-circle.png" width="295" alt="A radius and its two projections">](images/examples/unit-circle.svg) | [<img src="images/examples/damped-wave.png" width="410" alt="A cosine bounded by two dashed exponential curves">](images/examples/damped-wave.svg) |
+
+- **Unit circle:** one unit is drawn as 2.6 cm. `(55:2.6)` places `P` at
+  55 degrees. `(P |- 0,0)` takes its x coordinate from `P` and its y
+  coordinate from the origin. Try 60 degrees in the point and both arcs;
+  move the angle label to `(30:0.42)`.
+- **Damped wave:** `cos` expects degrees, so `deg(3*x)` converts the phase
+  from radians. Change `3*x` to `6*x` to double the frequency. To change
+  the decay instead, edit `0.25` in **all three** plots so the dashed
+  envelopes still bound the wave.
+
+### Networks and circuits
+
+| [State machine source](../examples/gallery/state-machine.tex) | [RC filter source](../examples/gallery/rc-filter.tex) |
+| :---: | :---: |
+| [<img src="images/examples/state-machine.png" width="360" alt="Three states with named transitions">](images/examples/state-machine.svg) | [<img src="images/examples/rc-filter.png" width="390" alt="A resistor in series and a capacitor to ground">](images/examples/rc-filter.svg) |
+
+- **State machine:** change `(2.4,-2.4)` to `(2.4,-3.2)`. The two arrows
+  attached to `(wait)` and the labels along them follow the node.
+- **RC filter:** `to[R,l=$R$]` draws a resistor and its label. Try
+  `to[R,l=$R_1$]` to relabel it without changing the wire, capacitor or ground.
+
+### Shared styles
+
+The [fan-out and review examples](custom-libraries.md#two-more-diagrams)
+share node styles and commands instead of repeating them. These two examples
+require the repository version.
+
+| [Fan-out source](../examples/custom-libraries/fan-out.tex) | [Review source](../examples/custom-libraries/review.tex) |
+| :---: | :---: |
+| [![One parser feeding two outputs](images/examples/fan-out.png)](images/examples/fan-out.svg) | [![Draft, review and publish with a revision loop](images/examples/review.png)](images/examples/review.svg) |
+
+### Browser comparison
+
+[Open the eight-example comparison](images/examples/starter-comparison.png).
+Each row shows native MacTeX, `tikztosvg`, TikZKit in Chrome and a
+contrast-enhanced difference between Chrome and native TeX. The previews
+above come from Chrome, not the reference images. Small differences in
+glyph placement, curve sampling and edge smoothing remain.
 
 ## Aggregation Blocks
 

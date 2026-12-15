@@ -1,0 +1,14 @@
+\documentclass[border=4pt]{standalone}
+\usepackage{tikz}
+\usetikzlibrary{gezhi.review}
+
+\begin{document}
+\begin{tikzpicture}
+  \gzstep{draft}{Draft}
+  \gzstep[right=9mm of draft]{review}{Review}
+  \gzstep[right=9mm of review,gz result]{publish}{Publish}
+  \gzlink{draft}{review}
+  \gzlink{review}{publish}
+  \gzrevision{review}{draft}
+\end{tikzpicture}
+\end{document}

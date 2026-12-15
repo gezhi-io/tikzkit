@@ -15,24 +15,28 @@ Create a project with Node.js 20 or newer:
 mkdir tikzkit-demo
 cd tikzkit-demo
 npm init -y
-npm install @gezhi-io/tikzkit
+npm install @gezhi-io/tikzkit@1
 ```
 
-Add `"type": "module"` to `package.json` when using the ESM examples below.
+The `.mjs` extension lets Node.js use ES modules without changing `package.json`.
 
 ## 2. Render SVG in Node.js
 
-Create `render.js`:
+Create `render.mjs`. This example draws four bars from a single list.
+Each item contains a stage name, a value, a row number and a color.
 
 ```js
 import { writeFile } from "node:fs/promises";
 import { tikzToSvgAsync } from "@gezhi-io/tikzkit";
 
-const source = String.raw`
-\begin{tikzpicture}
-  \draw[rounded corners, fill=blue!10] (0,0) rectangle (3,1.5);
-  \draw[-stealth, very thick, red] (0.4,0.4) -- (2.5,1.1);
-  \node at (1.5,0.75) {$f(x)=x^2$};
+const source = String.raw`\begin{tikzpicture}
+  \foreach \stage/\amount/\row/\hue in {
+    Build/32/3/teal,Test/48/2/blue,Review/18/1/orange,Ship/8/0/violet}{
+    \node[left] at (0,\row) {\stage};
+    \fill[\hue!10] (0,\row-0.28) rectangle (5,\row+0.28);
+    \fill[\hue!80!black] (0,\row-0.28) rectangle (\amount/10,\row+0.28);
+    \node[right] at (5,\row) {\amount};
+  }
 \end{tikzpicture}`;
 
 const result = await tikzToSvgAsync(source);
@@ -41,17 +45,27 @@ if (result.diagnostics.length > 0) {
   console.warn(result.diagnostics);
 }
 
+if (!result.ok) throw new Error("Rendering failed");
 await writeFile("diagram.svg", result.svg);
+await writeFile("diagram.tex", source);
 ```
 
 Run it:
 
 ```bash
-node render.js
+node render.mjs
 ```
 
-Open `diagram.svg` in a browser. Treat diagnostics as part of the result: an
-SVG can still be produced when a command or option is only partially handled.
+[![Four data bars rendered in Chrome](images/examples/data-bars.png)](images/examples/data-bars.svg)
+
+Open `diagram.svg` and change `Review/18/1/orange` to `Review/40/1/teal`
+in the script. Run it again to see the bar grow. The script also writes
+`diagram.tex` for the CLI step below. The [standalone source](../examples/gallery/data-bars.tex)
+includes a LaTeX document wrapper for native TeX.
+
+Check diagnostics even when an SVG is produced. A command or option may be
+only partially handled. Use `{ background: "white" }` as the second argument
+to `tikzToSvgAsync` for an opaque background.
 
 ## 3. Render in a Browser
 
@@ -61,7 +75,7 @@ The easiest browser setup uses Vite:
 npm create vite@latest browser-demo -- --template vanilla
 cd browser-demo
 npm install
-npm install @gezhi-io/tikzkit
+npm install @gezhi-io/tikzkit@1
 ```
 
 Replace `src/main.js` with:
@@ -88,7 +102,7 @@ source.value = String.raw`\begin{tikzpicture}
 
 async function render() {
   const result = await tikzToSvgAsync(source.value);
-  preview.innerHTML = result.svg;
+  preview.innerHTML = result.ok ? result.svg : "";
   diagnostics.textContent = JSON.stringify(result.diagnostics, null, 2);
 }
 
@@ -97,16 +111,22 @@ render();
 ```
 
 Then run `npm run dev` and open the URL printed by Vite. The repository also
-contains a ready-to-run consumer in `examples/npm-browser-demo`.
+contains a [ready-to-run browser demo](../examples/npm-browser-demo).
+For this local demo, use your own trusted input.
 
 For reusable commands, colors and styles, see
 [Personal TikZ libraries](custom-libraries.md) in the repository version.
 
 ## 4. Render a PGFPlots Chart
 
-TikZKit accepts a growing subset of PGFPlots. This equal-grid stacked-area
-example uses the recently validated `stack plots=y`, `area style`, and
-`\closedcycle` path:
+Try the [damped wave](../examples/gallery/damped-wave.tex) in the browser
+editor above. Edit the frequency in `cos(deg(3*x))`, keeping the dashed
+envelopes unchanged.
+
+[![Damped wave with two exponential envelopes](images/examples/damped-wave.png)](images/examples/damped-wave.svg)
+
+For a chart from discrete samples, this stacked-area example uses
+`stack plots=y`, `area style` and `\closedcycle`:
 
 ```tex
 \begin{tikzpicture}
@@ -138,8 +158,22 @@ stacking remain outside this slice.
 
 ## 5. Render TikZ Blocks in Markdown
 
-Split fenced blocks, send ordinary Markdown to your normal Markdown renderer,
-and replace only `tikz` blocks with SVG:
+Start with Markdown like this. The `tikz` fence is the part TikZKit renders.
+
+~~~~markdown
+The input passes through a filter.
+
+```tikz
+\begin{tikzpicture}
+  \node[draw,rounded corners,fill=teal!10] (f) at (0,0) {Filter};
+  \draw[->] (-2,0) -- (f);
+  \draw[->] (f) -- (2,0);
+\end{tikzpicture}
+```
+~~~~
+
+Split the document, pass ordinary Markdown to your Markdown renderer and
+replace the TikZ blocks with the returned SVGs:
 
 ```js
 import { splitTikzCodeBlocks, tikzToSvgAsync } from "@gezhi-io/tikzkit";
@@ -150,6 +184,7 @@ export async function renderTikzBlocks(markdown) {
   for (const part of splitTikzCodeBlocks(markdown)) {
     if (part.type === "tikz") {
       const result = await tikzToSvgAsync(part.content);
+      if (!result.ok) throw new Error(result.diagnostics.map(d => d.message).join("\n"));
       rendered.push({ type: "svg", content: result.svg, diagnostics: result.diagnostics });
     } else {
       rendered.push(part);
@@ -162,9 +197,18 @@ export async function renderTikzBlocks(markdown) {
 
 ## 6. Use the CLI
 
+From `tikzkit-demo`, render the `diagram.tex` created in step 2:
+
 ```bash
-npm exec --package=@gezhi-io/tikzkit@1 -- tikz2svg diagram.tex -o diagram.svg --strict
+npx tikz2svg diagram.tex -o cli.svg --strict
 ```
+
+To try a different picture, use any `.tex` source from the
+[starter gallery](examples.md#starter-gallery) instead. For PGFPlots, keep
+tables such as `students.csv` beside the input file or in a subdirectory.
+The CLI resolves paths relative to the input file and does not read tables
+outside that directory. Supported extensions: `.csv`, `.tsv`, `.dat`,
+`.data`, `.table` and `.txt`.
 
 Useful options:
 

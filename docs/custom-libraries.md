@@ -116,6 +116,71 @@ For [Markdown rendering](getting-started.md), pass the same `options` to
 `tikzToSvgAsync(part.content, options)` for every TikZ block. No definitions
 leak from one block to the next.
 
+## Two more diagrams
+
+### Branch one input into two outputs
+
+[![Notes pass through a parser to Web and Print](images/examples/fan-out.png)](images/examples/fan-out.svg)
+
+[fan-out.tex](../examples/custom-libraries/fan-out.tex) uses the same
+`gezhi` file as the first diagram. The two output nodes share a horizontal
+gap of 15 mm. Opposite `yshift` values put them above and below the parser.
+The first segment runs halfway across the gap, then `|-` routes the line
+vertically and finally horizontally to the output.
+
+```tex
+\gzstep[right=15mm of parse,yshift=8mm,gz result]{web}{Web}
+\draw[gz link] (parse.east) -- ++(0.75,0) |- (web.west);
+```
+
+Try changing both shifts from `8mm` to `12mm`, keeping their opposite signs.
+The branch point stays fixed.
+
+```sh
+node bin/tikz2svg.js examples/custom-libraries/fan-out.tex \
+  --library gezhi=examples/custom-libraries/tikzlibrarygezhi.code.tex \
+  --strict -o fan-out.svg
+```
+
+### Add a revision loop in a second library
+
+[![A dashed return arrow from Review to Draft](images/examples/review.png)](images/examples/review.svg)
+
+[review.tex](../examples/custom-libraries/review.tex) requests only
+`\usetikzlibrary{gezhi.review}`. The new
+[tikzlibrarygezhi.review.code.tex](../examples/custom-libraries/tikzlibrarygezhi.review.code.tex)
+loads the base library and adds a command without modifying the base file:
+
+```tex
+\usetikzlibrary{gezhi}
+\tikzset{gz revision/.style={gz link,dashed,draw=gzAccent}}
+\newcommand{\gzrevision}[2]{
+  \draw[gz revision] (#1.north) -- ++(0,0.7) -| (#2.north);
+}
+```
+
+`\gzrevision{review}{draft}` starts at the top of the review box, rises
+7 mm and returns to the draft box. Change `0.7` to `1.2` to raise just the
+loop. Both libraries must be supplied to TikZKit, even though the diagram
+only names the second one:
+
+```sh
+node bin/tikz2svg.js examples/custom-libraries/review.tex \
+  --library gezhi=examples/custom-libraries/tikzlibrarygezhi.code.tex \
+  --library gezhi.review=examples/custom-libraries/tikzlibrarygezhi.review.code.tex \
+  --strict -o review.svg
+```
+
+In the [Node.js example](#nodejs), replace the library map and render call with:
+
+```js
+const customLibraries = {
+  gezhi: await read("tikzlibrarygezhi.code.tex"),
+  "gezhi.review": await read("tikzlibrarygezhi.review.code.tex"),
+};
+const result = await tikzToSvgAsync(await read("review.tex"), { customLibraries });
+```
+
 ## Loading rules
 
 - `parseTikz`, `tikzToSvg`, `tikzToSvgAsync` and their conversion aliases

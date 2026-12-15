@@ -1,0 +1,12 @@
+\documentclass[border=4pt]{standalone}
+\usepackage{tikz}
+\usepackage{circuitikz}
+
+\begin{document}
+\begin{tikzpicture}
+  \draw (0,2) node[left] {$V_{\rm in}$} to[R,l=$R$] (3,2)
+    -- (5,2) node[right] {$V_{\rm out}$};
+  \draw (3,2) to[C,l=$C$] (3,0) node[ground] {};
+  \fill[teal] (0,2) circle (2pt) (3,2) circle (2pt) (5,2) circle (2pt);
+\end{tikzpicture}
+\end{document}

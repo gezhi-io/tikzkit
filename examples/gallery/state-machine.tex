@@ -1,0 +1,18 @@
+\documentclass[border=4pt]{standalone}
+\usepackage{tikz}
+
+\begin{document}
+\begin{tikzpicture}
+  \tikzset{
+    state/.style={circle,draw=teal!80!black,fill=teal!10,
+      minimum size=15mm,thick},
+    transition/.style={->,thick,blue!60!black}
+  }
+  \node[state] (idle) at (0,0) {Idle};
+  \node[state] (run) at (4.8,0) {Run};
+  \node[state,draw=orange!80!black,fill=orange!15] (wait) at (2.4,-2.4) {Wait};
+  \draw[transition] (idle) -- node[above] {start} (run);
+  \draw[transition] (run) -- node[below right] {pause} (wait);
+  \draw[transition] (wait) -- node[below left] {reset} (idle);
+\end{tikzpicture}
+\end{document}

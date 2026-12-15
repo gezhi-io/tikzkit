@@ -1,0 +1,5 @@
+\usetikzlibrary{gezhi}
+\tikzset{gz revision/.style={gz link,dashed,draw=gzAccent}}
+\newcommand{\gzrevision}[2]{
+  \draw[gz revision] (#1.north) -- ++(0,0.7) -| (#2.north);
+}

@@ -1,0 +1,18 @@
+\documentclass[border=4pt]{standalone}
+\usepackage{tikz}
+
+\begin{document}
+\begin{tikzpicture}
+  \draw[gray,->] (-2.9,0) -- (3,0) node[right] {$x$};
+  \draw[gray,->] (0,-2.9) -- (0,3) node[above] {$y$};
+  \draw[thick,teal] (0,0) circle (2.6cm);
+  \fill[teal!12] (0,0) -- (0:0.65) arc (0:55:0.65) -- cycle;
+  \draw[teal] (0:0.65) arc (0:55:0.65);
+  \node at (27.5:0.42) {$\theta$};
+  \coordinate (P) at (55:2.6);
+  \draw[very thick,blue!65!black] (0,0) -- (P) node[midway,above left] {$1$};
+  \draw[very thick,orange!85!black] (0,0) -- (P |- 0,0)
+    node[midway,below] {$\cos\theta$} -- (P) node[pos=0.35,right] {$\sin\theta$};
+  \fill[blue!65!black] (P) circle (2pt);
+\end{tikzpicture}
+\end{document}

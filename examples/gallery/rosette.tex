@@ -1,0 +1,12 @@
+\documentclass[border=4pt]{standalone}
+\usepackage{tikz}
+
+\begin{document}
+\begin{tikzpicture}
+  \foreach \angle in {0,15,...,345}{
+    \draw[teal,thick] (0,0) .. controls (\angle-35:3) and (\angle+35:3) .. (0,0);
+    \fill[orange] (\angle:2.05) circle (1.4pt);
+  }
+  \fill[orange] (0,0) circle (4pt);
+\end{tikzpicture}
+\end{document}

@@ -1,8 +1,18 @@
 # TikZKit Documentation
 
-TikZKit is an experimental JavaScript interpreter for supported TikZ, PGF,
-PGFPlots, and selected package syntax. Start with the tutorial, then use the
-compatibility and QA documents when checking a specific feature.
+Start with a [first render](getting-started.md) or pick a
+[working diagram](examples.md#starter-gallery) and change a parameter.
+All six standalone examples work with npm `1.0.0`. The two personal library
+examples need a repository checkout.
+
+| I want to... | Start here |
+| --- | --- |
+| Generate a pattern or a chart from a list | [Rosette and data bars](examples.md#loops-and-data) |
+| Plot a function or label a geometric construction | [Damped wave and unit circle](examples.md#coordinates-and-functions) |
+| Draw a system with connected components | [State machine and RC filter](examples.md#networks-and-circuits) |
+| Use one visual style across diagrams | [Fan-out and review loop](custom-libraries.md#two-more-diagrams) |
+| Render TikZ inside an article | [Markdown integration](getting-started.md#5-render-tikz-blocks-in-markdown) |
+| Check how close the result is to TeX | [Eight browser comparisons](images/examples/starter-comparison.png) |
 
 ## Use TikZKit
 
@@ -35,10 +45,9 @@ The [`qa/`](qa/) directory contains dated implementation and visual-review
 records. These records may mention local generated paths as code, but public
 links point only to files committed to the repository.
 
-Latest checkpoint: [polar ticks and chronology browser validation](qa/2026-10-25-polar-timeline.md).
-The full test collection has 3,119 passes, zero failures and 14 existing skips.
-Browser position/paint gates and whole-image pixel gates are reported
-separately; passing tests does not imply complete TeX compatibility.
+The [polar ticks and chronology report](qa/2026-10-25-polar-timeline.md)
+shows how to check placement and paint separately from whole-image pixel
+differences. Passing tests does not imply complete TeX compatibility.
 
 The [historical milestone ledger](qa/milestone-1-status.md) documents the
 original 30-case snapshot. The active milestone manifest now contains more
