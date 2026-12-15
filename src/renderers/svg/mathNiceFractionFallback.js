@@ -1,4 +1,5 @@
 import { mathFallbackText } from "../../tikz/text.js";
+import { browserNiceFractions } from "../../tex/niceFraction.js";
 import {
   TIKZ_MATH_ITALIC_FONT_FAMILY,
   TIKZ_MATH_MAIN_FONT_FAMILY
@@ -14,30 +15,10 @@ const CMR7_FONT_FAMILY = "TikZKitCMR7, TikZKitCMUSerif, serif";
 
 export function niceFractionMathFallback(tex) {
   const source = String(tex || "");
-  const command = String.raw`\mathord`;
-  let searchFrom = 0;
-
-  while (searchFrom < source.length) {
-    const index = source.indexOf(command, searchFrom);
-    if (index === -1) return null;
-    const afterCommand = index + command.length;
-    if (/[A-Za-z]/.test(source[afterCommand] || "")) {
-      searchFrom = afterCommand;
-      continue;
-    }
-    const groupStart = skipInlineWhitespace(source, afterCommand);
-    const group = readBalancedGroup(source, groupStart);
-    const fraction = group ? parseNiceFractionBody(group.content) : null;
-    if (fraction) {
-      return {
-        prefix: source.slice(0, index),
-        suffix: source.slice(group.end),
-        ...fraction
-      };
-    }
-    searchFrom = afterCommand;
-  }
-  return null;
+  const fraction = browserNiceFractions(source).next().value;
+  if (!fraction) return null;
+  const { start, end, numerator, denominator } = fraction;
+  return { prefix: source.slice(0, start), suffix: source.slice(end), numerator, denominator };
 }
 
 export function renderNiceFractionMathFallback(item, parts, baseFontSize, unit, color, fontWeight) {
@@ -74,32 +55,6 @@ export function renderNiceFractionMathContent(parts, baseFontSize) {
   )}" font-style="${niceFractionPartStyle(parts.denominator)}">${denominator}</tspan>${suffix}`;
 }
 
-function parseNiceFractionBody(value) {
-  const source = String(value || "");
-  let cursor = skipInlineWhitespace(source, 0);
-  const raisebox = String.raw`\raisebox`;
-  if (!source.startsWith(raisebox, cursor)) return null;
-  cursor = skipInlineWhitespace(source, cursor + raisebox.length);
-  const raise = readBalancedGroup(source, cursor);
-  if (!raise || raise.content.trim() !== "0.2em") return null;
-  cursor = skipInlineWhitespace(source, raise.end);
-  const numerator = readBalancedGroup(source, cursor);
-  if (!numerator) return null;
-  cursor = skipInlineWhitespace(source, numerator.end);
-  const separator = source.slice(cursor).match(/^\\mkern\s*-2mu\s*\/\s*\\mkern\s*-1mu\s*/);
-  if (!separator) return null;
-  cursor = skipInlineWhitespace(source, cursor + separator[0].length);
-  const denominator = readBalancedGroup(source, cursor);
-  if (!denominator || source.slice(denominator.end).trim()) return null;
-  return {
-    numerator: stripScriptSize(numerator.content),
-    denominator: stripScriptSize(denominator.content)
-  };
-}
-
-function stripScriptSize(value) {
-  return String(value || "").replace(/^\s*\\scriptsize(?![A-Za-z])\s*(?:\{\})?/, "");
-}
 
 function renderNiceFractionPart(value, fontSize) {
   const source = unwrapUprightMathScope(value);

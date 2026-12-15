@@ -937,7 +937,11 @@ test("svg text engine keeps an unwrapped left-aligned paragraph centered on its 
   assert.ok(match, `expected cached text transform, got ${rendered}`);
   assert.ok(Number(match[1]) < 400, `expected left-aligned paragraph to shift left from the node center, got ${match[1]}`);
   assert.match(rendered, /text-anchor="start"/);
-  assert.match(rendered, /class="tikz-nicefrac-numerator"/);
+  const { glyphs } = assertNativeText(rendered, "A6/10B2/10");
+  assert.ok(Math.abs(Number(match[1]) - (400 - 26.71191 / 2 * 100 / 28.452756)) < 0.001);
+  assert.equal(glyphs[0].x, glyphs[5].x);
+  assert.equal(glyphs[5].y - glyphs[0].y, 12);
+  assert.equal(glyphs[1].size, 7);
 });
 
 test("svg text engine honors explicit SVG text anchors instead of the centered node point", () => {

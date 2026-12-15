@@ -2,6 +2,7 @@ import katex from "katex";
 import { nativeDelimiter } from "./mathDelimiters.js";
 import { nativeMathSize, nativeMathFont, nativeMathFontSize as fontSize, nativeBaselineSkip } from "./mathFonts.js";
 import { layoutMathArray } from "./mathArrays.js";
+import { nativeNiceFraction, replaceNiceFractions } from "./niceFraction.js";
 import { relativeMathContext, relativeMathParseOptions, scaledMathAttributes } from "./relativeMath.js";
 
 // Renderer-neutral TeX boxes for supported CM formulas. KaTeX supplies syntax;
@@ -47,7 +48,10 @@ export function layoutNativeMath(tex, options = {}) {
   if (cache.has(key)) return cache.get(key);
   let result = null;
   try {
-    const ast = katex.__parse(source, { strict: "ignore", maxExpand: 1000, ...relativeMathParseOptions,
+    const input = replaceNiceFractions(source, nativeNiceFraction);
+    const ast = katex.__parse(input, { strict: "ignore", maxExpand: 1000,
+      trust: context => context.command === "\\htmlClass" && context.class === "tikzkit-nicefrac"
+        || relativeMathParseOptions.trust(context),
       // KaTeX's operatorname AST merges the default and explicit nolimits.
       // A private mathop wrapper retains the parser's explicit-modifier flag.
       macros: { ...relativeMathParseOptions.macros,
@@ -317,6 +321,7 @@ function build(node, ctx) {
       return { ...list(node.body, spacingContext), spacingContext };
     }
     case "html": {
+      if (node.attributes?.class === "tikzkit-nicefrac") return niceFraction(node.body, ctx);
       const scaled = scaledMathAttributes(node.attributes);
       if (scaled) {
         const base = scaled.size ? nativeMathSize(scaled.size) : ctx.base;
@@ -387,6 +392,27 @@ function build(node, ctx) {
     }
     default: return unsupported();
   }
+}
+
+function niceFraction(parts, ctx) {
+  if (parts.length !== 3 || parts.some(part => part.type !== "ordgroup")) return unsupported();
+  const [probe, top, bottom] = parts;
+  // nicefrac.sty's mathchoice raises by the difference between two M
+  // heights. Even scriptscript uses the script-to-scriptscript difference.
+  const parent = { ...ctx, style: Math.min(ctx.style, 2), cramped: false };
+  const small = scriptContext(parent, false);
+  const raise = build(probe, parent).height - build(probe, small).height;
+  const numerator = build(top, small);
+  const denominator = build(bottom, small);
+  const slash = glyph("/", ctx, false);
+  const mu = parameter(ctx, "QUAD") / 18;
+  const box = empty();
+  append(box, numerator, 0, -raise);
+  append(box, slash, numerator.width - 2 * mu);
+  const x = numerator.width + slash.width - 3 * mu;
+  append(box, denominator, x);
+  box.width = x + denominator.width;
+  return box;
 }
 
 function dimension(value, ctx) {

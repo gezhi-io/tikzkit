@@ -4,6 +4,7 @@ import { preprocessTikzSource } from "../frontend/latex-shell.js";
 import { parseOptions } from "../engine/options.js";
 import { appendLegacyPlacement, legacyDistanceComponent, legacyPositioningDirection, positioningRegisterName } from "./positioningKeys.js";
 import { fontSpecFromSizeCommand } from "../tex/fontSpec.js";
+import { browserNiceFraction, replaceNiceFractions } from "../tex/niceFraction.js";
 import { createMatrixPhantom, parseInlinePlotReferenceSample } from "./plotReferenceSamples.js";
 
 const TEX_PT_PER_CM = 28.45274;
@@ -317,57 +318,8 @@ function replaceBrowserNiceFractionCommands(value) {
   return output;
 }
 
-function browserNiceFraction(numerator, denominator, style) {
-  const formatPart = (part) => (style ? `${style}{${part}}` : part);
-  return String.raw`\mathord{\raisebox{0.2em}{\scriptsize{}${formatPart(numerator)}}\mkern-2mu/\mkern-1mu{\scriptsize{}${formatPart(denominator)}}}`;
-}
-
-function replaceBrowserNiceFractionFormsForFallback(value) {
-  const source = String(value ?? "");
-  const command = String.raw`\mathord`;
-  let output = "";
-  let cursor = 0;
-
-  while (cursor < source.length) {
-    const index = source.indexOf(command, cursor);
-    if (index === -1) {
-      output += source.slice(cursor);
-      break;
-    }
-    const read = readCommandAt(source, index, "mathord", 1);
-    const fraction = read ? parseBrowserNiceFractionBody(read.args[0]) : null;
-    if (!read || !fraction) {
-      output += source.slice(cursor, index + command.length);
-      cursor = index + command.length;
-      continue;
-    }
-    output += source.slice(cursor, index);
-    output += `\\frac{${fraction.numerator}}{${fraction.denominator}}`;
-    cursor = read.end;
-  }
-
-  return output;
-}
-
-function parseBrowserNiceFractionBody(value) {
-  const source = String(value ?? "");
-  const start = skipTextWhitespace(source, 0);
-  const raisebox = readCommandAt(source, start, "raisebox", 2);
-  if (!raisebox || raisebox.args[0].trim() !== "0.2em") return null;
-  let cursor = skipTextWhitespace(source, raisebox.end);
-  const separator = source.slice(cursor).match(/^\\mkern\s*-2mu\s*\/\s*\\mkern\s*-1mu\s*/);
-  if (!separator) return null;
-  cursor = skipTextWhitespace(source, cursor + separator[0].length);
-  const denominator = readBalanced(source, cursor);
-  if (!denominator || source.slice(denominator.end).trim()) return null;
-  return {
-    numerator: stripBrowserNiceFractionSize(raisebox.args[1]),
-    denominator: stripBrowserNiceFractionSize(denominator.content)
-  };
-}
-
-function stripBrowserNiceFractionSize(value) {
-  return String(value ?? "").replace(/^\s*\\scriptsize(?![A-Za-z])\s*(?:\{\})?/, "");
+function replaceBrowserNiceFractionFormsForFallback(source) {
+  return replaceNiceFractions(source, ({ numerator, denominator }) => `\\frac{${numerator}}{${denominator}}`);
 }
 
 const LIPSUM_PARAGRAPHS = [

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { assertNativeText } from "./helpers/native-math-svg.js";
+import { niceFractionMathFallback, renderNiceFractionMathFallback } from "../src/renderers/svg/mathNiceFractionFallback.js";
 
 import { tikzToSvg } from "../src/index.js";
 import {
@@ -54,10 +55,12 @@ test("normalizes units package math commands through upright units and nice frac
 
   assert.deepEqual(result.diagnostics, []);
   assert.doesNotMatch(result.svg, /\\unit(?:frac)?/);
-  assert.match(result.svg, /font-style="italic"[^>]*>[\s\S]*tikz-math-upright[^>]*>m<\/tspan>/);
-  assert.match(result.svg, /tikz-math-upright[^>]*font-style="normal"[^>]*>m<\/tspan>/);
-  assert.match(result.svg, /tikz-nicefrac-numerator[^>]*>km<\/tspan>/);
-  assert.match(result.svg, /tikz-nicefrac-denominator[^>]*>h<\/tspan>/);
+  const { glyphs } = assertNativeText(result.svg, "d=12m,v=36km/h");
+  assert.deepEqual(glyphs.filter(g => /[dv]/.test(g.text)).map(g => g.style), ["italic", "italic"]);
+  const units = glyphs.filter(g => /[kmh]/.test(g.text));
+  assert.ok(units.every(g => g.style === "normal"));
+  assert.deepEqual(units.map(g => g.size), [10, 7, 7, 7]);
+  assert.ok(Math.abs(units[3].y - units[1].y - 2.05) < 0.001);
 });
 
 test("keeps variables italic and units upright in multi-line units nodes", () => {
@@ -65,9 +68,15 @@ test("keeps variables italic and units upright in multi-line units nodes", () =>
   const result = tikzToSvg(source, { mathRenderer: "svg-text" });
 
   assert.deepEqual(result.diagnostics, []);
-  assert.match(result.svg, /<tspan[^>]*font-style="italic"[^>]*>d = 12<tspan class="tikz-math-thin-space"[^>]*><\/tspan><tspan class="tikz-math-upright"/);
-  assert.match(result.svg, /tikz-nicefrac-prefix">v = 36<\/tspan>/);
-  assert.match(result.svg, /tikz-nicefrac-denominator[^>]*><tspan>s<\/tspan><tspan[^>]*baseline-shift="super"[^>]*>2<\/tspan><\/tspan>/);
+  const { glyphs } = assertNativeText(result.svg, "d=12mv=36km/ha=m/s2");
+  const variables = glyphs.filter(g => /[dva]/.test(g.text));
+  assert.ok(variables.every(g => g.style === "italic" && g.x === 0));
+  assert.deepEqual(variables.map(g => g.y), [-24, -12, 0]);
+  assert.ok(glyphs.filter(g => /[kmhs]/.test(g.text)).every(g => g.style === "normal"));
+  // A 5pt digit followed by the default tight 3mu space.
+  assert.ok(Math.abs(glyphs[4].x - glyphs[3].x - (5 + 10 / 6)) < 0.001);
+  assert.equal(glyphs.at(-1).size, 5);
+  assert.ok(glyphs.at(-1).y < glyphs.at(-2).y);
 });
 
 test("normalizes gensymb default math symbols to their TeX Live fallbacks", () => {
@@ -209,18 +218,38 @@ test("renders nicefrac with optical script glyphs and TeX mu kerns", () => {
   \end{tikzpicture}`, { mathRenderer: "svg-text" });
 
   assert.deepEqual(result.diagnostics, []);
-  assert.match(result.svg, /class="tikz-nicefrac"/);
-  assert.match(result.svg, /class="tikz-nicefrac-numerator"[^>]*font-family="TikZKitCMR7, TikZKitCMUSerif, serif"/);
-  assert.match(result.svg, /class="tikz-nicefrac-solidus"[^>]*dx="-/);
-  assert.match(result.svg, /class="tikz-nicefrac-denominator"[^>]*dx="-[^"]*"[^>]*font-family="TikZKitCMR7, TikZKitCMUSerif, serif"/);
-  assert.match(result.svg, /class="tikz-nicefrac-suffix"/);
-  assert.match(result.svg, />⋅<\/tspan><tspan dx="[^"]+"><\/tspan>x/);
-  assert.doesNotMatch(result.svg, />1\/2\s/);
+  const { glyphs } = assertNativeText(result.svg, "1/2\u00b7x");
+  const [one, slash, two] = glyphs;
+  assert.match(one.family, /CMR7/);
+  assert.equal(two.family, one.family);
+  // CMR7 digit advance and CMMI10 slash advance, reduced by 2mu and 1mu.
+  assert.ok(Math.abs(slash.x - one.x - (3.98613 - 20 / 18)) < 0.001);
+  assert.ok(Math.abs(two.x - slash.x - (5 - 10 / 18)) < 0.001);
 
   const inline = tikzToSvg(String.raw`\begin{tikzpicture}\node[align=left] {$A~\nicefrac{6}{10}$\\$B~\nicefrac{2}{10}$};\end{tikzpicture}`, {
     mathRenderer: "svg-text"
   });
-  assert.match(inline.svg, /tikz-nicefrac-prefix">A\u00a0<\/tspan>/);
+  const { glyphs: row } = assertNativeText(inline.svg, "A6/10B2/10");
+  assert.ok(Math.abs(row[1].x - (7.5 + 10 / 3)) < 0.001);
+});
+
+test("nicefrac SVG fallback keeps its prefix, scoped units, nested scripts and suffix", () => {
+  const render = tex => renderNiceFractionMathFallback({ x: 0, y: 0 },
+    niceFractionMathFallback(normalizeBrowserMathMacros(tex)), 10, 100, "black");
+  const text = render(String.raw`A~\nicefrac{1}{2} \cdot x`);
+  assert.match(text, /class="tikz-nicefrac"/);
+  assert.match(text, /tikz-nicefrac-prefix">A\u00a0<\/tspan>/);
+  assert.match(text, /class="tikz-nicefrac-numerator"[^>]*font-family="TikZKitCMR7, TikZKitCMUSerif, serif"/);
+  assert.match(text, /class="tikz-nicefrac-solidus"[^>]*dx="-/);
+  assert.match(text, /class="tikz-nicefrac-denominator"[^>]*dx="-[^"]*"[^>]*font-family="TikZKitCMR7, TikZKitCMUSerif, serif"/);
+  assert.match(text, /class="tikz-nicefrac-suffix"/);
+  assert.match(text, />⋅<\/tspan><tspan dx="[^"]+"><\/tspan>x/);
+  const speed = render(String.raw`d=\unit[12]{m},\quad v=\unitfrac[36]{km}{h}`);
+  assert.match(speed, /tikz-math-upright[^>]*font-style="normal"[^>]*>m<\/tspan>/);
+  assert.match(speed, /tikz-nicefrac-numerator[^>]*>km<\/tspan>/);
+  assert.match(speed, /tikz-nicefrac-denominator[^>]*>h<\/tspan>/);
+  const acceleration = render(String.raw`a=\unitfrac{m}{s^2}`);
+  assert.match(acceleration, /tikz-nicefrac-denominator[^>]*><tspan>s<\/tspan><tspan[^>]*baseline-shift="super"[^>]*>2<\/tspan><\/tspan>/);
 });
 
 test("measures simple ASCII math with Computer Modern height and depth", () => {
@@ -256,11 +285,10 @@ test("renders the force-distance and hidden-markov fixtures without package macr
         assert.ok(result.svg.includes(expected), `${fixture.name}: expected ${expected}`);
         continue;
       }
-      const [numerator, denominator] = expected.split("/");
-      const opticalFraction = new RegExp(
-        `tikz-nicefrac-numerator[^>]*>${numerator}</tspan>[\\s\\S]*tikz-nicefrac-denominator[^>]*>${denominator}</tspan>`
-      );
-      assert.ok(result.svg.includes(expected) || opticalFraction.test(result.svg), `${fixture.name}: expected ${expected}`);
+      const group = assertNativeText(result.svg, expected);
+      const index = group.text.indexOf(expected);
+      const parts = group.glyphs.slice(index, index + expected.length);
+      assert.ok(parts.every(g => g.size === (g.text === "/" ? 10 : 7)));
     }
   }
 });

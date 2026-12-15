@@ -234,8 +234,13 @@ test("keeps punctuation attached to wrapped inline math labels", () => {
 \end{tikzpicture}`, { mathRenderer: "svg-text" });
 
   assert.deepEqual(result.diagnostics, []);
-  assert.match(result.svg, /baseline-shift="sub">k<\/tspan><\/tspan>,/);
-  assert.doesNotMatch(result.svg, /baseline-shift="sub">k<\/tspan><\/tspan> ,/);
+  const { glyphs } = assertNativePlainText(result.svg, "Zustand xk, Kosten / Belohnung rk");
+  const [x, k, comma] = glyphs.slice(7, 10);
+  assert.equal(k.size, 7);
+  assert.ok(Math.abs(k.y - x.y - 1.5) < 0.001);
+  assert.equal(comma.y, x.y);
+  // Only the script's normal .5pt scriptspace may precede the comma.
+  assert.ok(Math.abs(comma.x - x.x - layoutNativeMath("x_k").width) < 0.001);
 });
 
 test("wraps mixed text and inline math using TeX glyph widths", () => {

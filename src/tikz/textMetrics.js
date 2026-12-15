@@ -12,10 +12,11 @@ import { parseInlineMathMatrix } from "./mathMatrixSyntax.js";
 import { parseInlinePlotReferenceSample } from "./plotReferenceSamples.js";
 import { fontSpecFromSizeCommand, unscaledTextFont } from "../tex/fontSpec.js";
 import { layoutNativeMath, scaleNativeMathBox } from "../tex/mathBox.js";
+import { browserNiceFractions } from "../tex/niceFraction.js";
 import { layoutNativeText, layoutNativeTextRun, nativeTypewriterFont, nativeSansFont } from "../tex/textBox.js";
 import { nativeBaselineSkip, nativeMathFont } from "../tex/mathFonts.js";
 import { layoutNativeParagraph, nativeParagraphLines, layoutNativeMixedParagraph } from "../tex/paragraphBox.js";
-import { sizeDeclaredParagraph } from "../tex/sizeDeclaredParagraph.js";
+import { layoutParagraphBlocks, paragraphBlocks, sizeDeclaredParagraph } from "../tex/sizeDeclaredParagraph.js";
 import { wrapNativeTextFirstPass } from "./textWrapping.js";
 
 const TEX_PT_PER_CM = 28.45274;
@@ -586,24 +587,16 @@ export function layoutNativeScopedParagraph(normalized, font, widthPt, alignment
     const box = sizeDeclaredParagraph(normalized.raw, font, widthPt, alignment, setupQuad, skips);
     if (box) return box;
   }
-  // Unlike halign rows, paragraph line breaks do not close a font group.
-  // Cross-row declarations require a stateful paragraph breaker; do not
-  // incorrectly reset them by treating independent lines as scoped hboxes.
-  let depth = 0, inMath = false;
-  for (let i = 0; i < normalized.raw.length; i++) {
-    const char = normalized.raw[i];
-    if (char === "$") { inMath = !inMath; continue; }
-    if (inMath) continue;
-    if (char === "\\") {
-      if (!depth && /^\\(?:Huge|huge|LARGE|Large|large|normalsize|small|footnotesize|scriptsize|tiny|bf|bfseries|mdseries|rm|rmfamily|tt|ttfamily|normalfont|color)\b/.test(normalized.raw.slice(i))) return null;
-      i++;
-    } else if (char === "{") depth++;
-    else if (char === "}") depth--;
-  }
+  const blocks = paragraphBlocks(normalized.raw);
+  if (!blocks) return null;
   // TikZ text centered/ragged installs .3333em spaceskip and .5em
   // xspaceskip before the body. Badly centered/ragged leaves font glue alone.
   if (fixedSpacing) {
     font = { ...font, spaceSkipPt: .3333 * setupQuad, extraSpaceSkipPt: .5 * setupQuad };
+    if (blocks.length > 1) {
+      const box = layoutParagraphBlocks(blocks, font, widthPt, alignment, skips);
+      if (box) return box;
+    }
   }
   // Ragged paragraphs use finite left/right skip glue (2em per side),
   // not greedy character wrapping. Keep this shared with node measurement.
@@ -1142,7 +1135,7 @@ function estimateFormulaParts(tex, scale, metric) {
   let height = 0.25 * scale;
   let depth = 0.04 * scale;
 
-  const niceFractions = readBrowserNiceFractionParts(tex);
+  const niceFractions = [...browserNiceFractions(tex)];
   if (niceFractions.length) {
     width += niceFractions.reduce((sum, fraction) => sum + niceFractionWidthAdjustment(fraction, scale, metric), 0);
     const em = 10 / TEX_PT_PER_CM;
@@ -1875,39 +1868,6 @@ function texMathPunctuationSpacingCm(text, scale) {
   // TeX's comma is \mathpunct: its following spacing is \thinmuskip (3mu).
   const punctuationSpacingPt = punctuationCount * 3 * (10 / 18) * scale;
   return punctuationSpacingPt / TEX_PT_PER_CM;
-}
-
-function readBrowserNiceFractionParts(tex) {
-  return readCommandGroups(String(tex || ""), ["mathord"])
-    .map(parseBrowserNiceFractionGroup)
-    .filter(Boolean);
-}
-
-function parseBrowserNiceFractionGroup(value) {
-  const source = String(value || "");
-  let cursor = skipWhitespace(source, 0);
-  const raisebox = String.raw`\raisebox`;
-  if (!source.startsWith(raisebox, cursor)) return null;
-  cursor = skipWhitespace(source, cursor + raisebox.length);
-  const raise = readBalanced(source, cursor, "{", "}");
-  if (!raise || raise.content.trim() !== "0.2em") return null;
-  cursor = skipWhitespace(source, raise.end);
-  const numerator = readBalanced(source, cursor, "{", "}");
-  if (!numerator) return null;
-  cursor = skipWhitespace(source, numerator.end);
-  const separator = source.slice(cursor).match(/^\\mkern\s*-2mu\s*\/\s*\\mkern\s*-1mu\s*/);
-  if (!separator) return null;
-  cursor = skipWhitespace(source, cursor + separator[0].length);
-  const denominator = readBalanced(source, cursor, "{", "}");
-  if (!denominator || source.slice(denominator.end).trim()) return null;
-  return {
-    numerator: stripBrowserNiceFractionSize(numerator.content),
-    denominator: stripBrowserNiceFractionSize(denominator.content)
-  };
-}
-
-function stripBrowserNiceFractionSize(value) {
-  return String(value || "").replace(/^\s*\\scriptsize(?![A-Za-z])\s*(?:\{\})?/, "");
 }
 
 function niceFractionWidthAdjustment(fraction, scale, metric) {
