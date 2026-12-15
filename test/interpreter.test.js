@@ -1222,7 +1222,7 @@ test("preserves the inline TeX box spacing around nested tikz nodes", () => {
   rectangle split empty part width=1.5}}
 \begin{tikzpicture}
   \node[draw,fill=yellow] at (3,3) {\tikz \node[node=5] (A)
-    {\nodepart{one}\nodepart{two}7\nodepart{three}\nodepart{four}11\nodepart{five}};};
+    {\nodepart{one}\nodepart{two}7\nodepart{three}\nodepart{four}11\nodepart{five}}; };
 \end{tikzpicture}`, { mathRenderer: "svg-text" });
   const inner = result.ir.items.find((item) => item.type === "nodeBox" && item.id === "A");
   const outer = result.ir.items.find((item) => item.type === "nodeBox" && item.id !== "A");

@@ -215,7 +215,7 @@ middle text
   assert.equal(parsed.ast.pictures[0].statements[0].text, "Second");
 });
 
-test("frontend lowers nested inline tikz nodes into fitted background and named split nodes", () => {
+test("frontend preserves the nested picture, outer position and trailing space for layout", () => {
   const source = String.raw`
 \begin{tikzpicture}
   \node[draw,fill=yellow] at (3,3) {
@@ -225,15 +225,19 @@ test("frontend lowers nested inline tikz nodes into fitted background and named 
   };
   \draw (A) -- (4,0);
 \end{tikzpicture}`;
-  const result = preprocessTikzSource(source);
-
-  assert.match(result.source, /\\node\[rectangle split,rectangle split parts=3,xshift=-0\.2625em\] \(A\) at \(3,3\)/);
-  assert.match(result.source, /\{\[on background layer\]/);
-  assert.match(result.source, /\\node\[draw,fill=yellow,inner xsep=0\.5964em,inner ysep=0\.3333em,xshift=0\.2625em,fit=\(A\)\]/);
-  assert.doesNotMatch(result.source, /\\tikz\s+\\node/);
+  const result = parseTikz(source);
+  assert.deepEqual(result.diagnostics, []);
+  const [frame, path] = result.ast.pictures[0].statements;
+  assert.equal(frame.at, "3,3");
+  assert.equal(frame.options.fill, "yellow");
+  assert.equal(frame.inlinePicture.trailingSpace, true);
+  assert.equal(frame.inlinePicture.node.name, "A");
+  assert.equal(frame.inlinePicture.node.options["rectangle split parts"], "3");
+  assert.equal(frame.inlinePicture.node.options.xshift, undefined);
+  assert.equal(path.type, "path");
 });
 
-test("frontend lowers nested inline tikz nodes when the outer node uses the current point", () => {
+test("frontend keeps a current-point wrapper and the inline node's split options separate", () => {
   const source = String.raw`
 \begin{tikzpicture}
   \node[draw,fill=yellow] {
@@ -243,11 +247,14 @@ test("frontend lowers nested inline tikz nodes when the outer node uses the curr
   };
   \draw (A.one) -- (A.three);
 \end{tikzpicture}`;
-  const result = preprocessTikzSource(source);
-
-  assert.match(result.source, /\\node\[rectangle split,rectangle split horizontal,rectangle split parts=3,xshift=-0\.2625em\] \(A\) at \(0,0\)/);
-  assert.match(result.source, /\\node\[draw,fill=yellow,inner xsep=0\.5964em,inner ysep=0\.3333em,xshift=0\.2625em,fit=\(A\)\]/);
-  assert.doesNotMatch(result.source, /\\tikz\s+\\node/);
+  const result = parseTikz(source);
+  assert.deepEqual(result.diagnostics, []);
+  const [frame] = result.ast.pictures[0].statements;
+  assert.equal(frame.at, null);
+  assert.equal(frame.options.draw, true);
+  assert.equal(frame.inlinePicture.node.name, "A");
+  assert.equal(frame.inlinePicture.node.options["rectangle split horizontal"], true);
+  assert.match(frame.inlinePicture.node.text, /\\nodepart\{one\}\\tiny False/);
 });
 
 test("parses calc let bindings as a scoped path segment", () => {

@@ -19,6 +19,7 @@ export function scaleItemForRenderUnit(item, scale) {
   if (!item || typeof item !== "object") return item;
   const next = { ...item };
   if (item.style) next.style = scaleStyleForRenderUnit(item.style, scale);
+  if (item.boundsLineWidth !== undefined) next.boundsLineWidth = scaleNumeric(item.boundsLineWidth, scale);
   return next;
 }
 

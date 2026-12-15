@@ -1093,7 +1093,20 @@ function parseSpy(text) {
   };
 }
 
-function parseNode(text, diagnostics = []) {
+// An inline picture is a TeX box, not a pair of independently positioned
+// nodes. Defer its dimensions and any trailing interword glue to evaluation.
+function inlineNodePicture(body, diagnostics) {
+  const source = body.trimStart();
+  if (!/^\\tikz(?![a-zA-Z@])/.test(source)) return null;
+  const { options, end } = parseOptionalOptions(source, "\\tikz".length);
+  const inner = source.slice(end).trim();
+  if (!/^\\node\b/.test(inner) || !inner.endsWith(";") || splitStatements(inner).length !== 1) return null;
+  const node = parseNode(inner.slice(0, -1), diagnostics, false);
+  if (node.type !== "node" || node.path || node.children?.length) return null;
+  return { node, options, trailingSpace: /\s$/.test(source) };
+}
+
+function parseNode(text, diagnostics = [], allowInline = true) {
   const { options, end } = parseOptionalOptions(text, "\\node".length);
   let index = skipWhitespace(text, end);
   let name = null;
@@ -1128,6 +1141,7 @@ function parseNode(text, diagnostics = []) {
   }
   const label = extractBalanced(text, index, "{", "}");
   if (!label) return unsupported("node", text, "Malformed node text");
+  const inlinePicture = allowInline && inlineNodePicture(label.content, diagnostics);
   const trailingPath = text.slice(label.end).trim();
   const treeChildren = parseNodeTreeChildren(trailingPath, diagnostics);
   const hasTreeSyntax = treeChildren.children.length ||
@@ -1139,6 +1153,7 @@ function parseNode(text, diagnostics = []) {
     options,
     at,
     text: label.content,
+    ...(inlinePicture && { inlinePicture }),
     edgeFromParentOptions: treeChildren.edgeOptions,
     edgeFromParentNodes: treeChildren.edgeNodes,
     treeOptions: treeChildren.options,
@@ -2544,6 +2559,10 @@ function extractTabularPictureLayouts(source, pictures) {
     const begin = text.indexOf(beginToken, cursor);
     if (begin === -1) break;
     let headerCursor = skipWhitespace(text, begin + beginToken.length);
+    if (text[headerCursor] === "[") {
+      const position = extractBalanced(text, headerCursor, "[", "]");
+      if (position) headerCursor = skipWhitespace(text, position.end);
+    }
     const columns = extractBalanced(text, headerCursor, "{", "}");
     if (!columns) {
       cursor = begin + beginToken.length;
@@ -2583,37 +2602,25 @@ function parseTabularPictureLayout(source, definition) {
   const columns = parseTabularColumnSpec(definition.columnSpec);
   if (!columns.length) return null;
   const rows = [];
-  let pendingRules = 0;
-  for (const rawRow of splitTabularRows(body)) {
+  for (const { raw: rawRow, terminated, extra } of splitTabularRows(body)) {
     const hlines = (rawRow.match(/\\hline\b/g) || []).length;
     const rawCells = splitTabularCells(rawRow.replace(/\\hline\b/g, ""));
     const cells = rawCells.map((rawCell, column) => parseTabularCell(rawCell, column));
     const hasContent = cells.some((cell) => cell.pictureIndices.length || cell.text);
-    if (!hasContent && hlines) {
-      // `\hline` followed by an explicit `\\` has a real, short strut row
-      // in LaTeX. Preserve it so the next picture does not collapse upward.
-      if (rows.length) rows.push(createTabularRow(rows.length, columns.length, pendingRules + hlines, true));
-      else pendingRules += hlines;
-      pendingRules = 0;
+    // A trailing \hline is a rule, not a row. Only a real row terminator
+    // makes an empty source row contribute a strut to the alignment.
+    if (!hasContent && !terminated && cells.length === 1) {
+      if (hlines && rows.length) rows.at(-1).rulesAfter = hlines;
       continue;
     }
-    if (!hasContent && !rawRow.trim()) {
-      if (rows.length) rows.push(createTabularRow(rows.length, columns.length, pendingRules));
-      pendingRules = 0;
-      continue;
-    }
-    if (!hasContent) continue;
-    const normalizedCells = Array.from({ length: columns.length }, (_unused, column) => cells[column] || emptyTabularCell(column));
     rows.push({
       index: rows.length,
-      cells: normalizedCells,
-      // A \hline can share the source row with the following text cell.
-      // In that form it is still a rule *before* the cell, not after it.
-      rulesBefore: pendingRules + hlines
+      cells: Array.from({ length: columns.length }, (_, i) => cells[i] || emptyTabularCell(i)),
+      rulesBefore: hlines,
+      ...(!hasContent && { blank: true }),
+      ...(extra && { extra })
     });
-    pendingRules = 0;
   }
-  if (pendingRules && rows.length) rows[rows.length - 1].rulesAfter = pendingRules;
   if (!rows.length) return null;
   return {
     id: definition.id,
@@ -2624,21 +2631,31 @@ function parseTabularPictureLayout(source, definition) {
 
 function parseTabularColumnSpec(raw) {
   const columns = [];
-  let pendingLeftRule = false;
+  let leadingRules = 0;
+  let tight = false;
   // The table lowerer keeps r@{}l with its spanning header as one logical
   // column, so row cell indices still index the original data columns.
-  for (const match of String(raw || "").matchAll(/\\tikzkitpair\{([lcr])\}|[lcr|]/g)) {
+  for (const match of String(raw || "").matchAll(/\\tikzkitpair\{([lcr])\}|@\{\s*\}|[lcr|]/g)) {
     const char = match[0];
+    if (char.startsWith("@")) {
+      if (columns.length) columns.at(-1).tightRight = true;
+      tight = true;
+      continue;
+    }
     if (char === "|") {
-      if (columns.length) columns[columns.length - 1].rightRule = true;
-      else pendingLeftRule = true;
+      const previous = columns.at(-1);
+      if (previous) {
+        previous.rightRule = true;
+        previous.rightRuleCount = (previous.rightRuleCount || 0) + 1;
+      } else leadingRules++;
       continue;
     }
     columns.push({ align: match[1] || char, ...(match[1] && { separatorPair: true }),
-      leftRule: pendingLeftRule, rightRule: false });
-    pendingLeftRule = false;
+      leftRule: leadingRules > 0, ...(leadingRules && { leftRuleCount: leadingRules }),
+      ...(tight && { tightLeft: true }), rightRule: false });
+    leadingRules = 0;
+    tight = false;
   }
-  if (pendingLeftRule && columns.length) columns.at(-1).rightRule = true;
   return columns;
 }
 
@@ -2658,14 +2675,17 @@ function splitTabularRows(raw) {
     else if (char === "(") parenDepth += 1;
     else if (char === ")") parenDepth = Math.max(0, parenDepth - 1);
     if (char === "\\" && text[index + 1] === "\\" && braceDepth === 0 && bracketDepth === 0 && parenDepth === 0) {
-      rows.push(current);
+      const end = index + (text[index + 2] === "*" ? 3 : 2);
+      const after = skipWhitespace(text, end);
+      const extra = text[after] === "[" && extractBalanced(text, after, "[", "]");
+      rows.push({ raw: current, terminated: true, extra: extra?.content });
       current = "";
-      index += 1;
+      index = (extra?.end ?? end) - 1;
       continue;
     }
     current += char;
   }
-  if (current.trim() || rows.length) rows.push(current);
+  if (current.trim()) rows.push({ raw: current, terminated: false });
   return rows;
 }
 
@@ -2695,28 +2715,30 @@ function splitTabularCells(raw) {
 }
 
 function parseTabularCell(raw, column) {
-  const pictureIndices = [...String(raw || "").matchAll(/@@tikzkit-picture-(\d+)@@/g)]
-    .map((match) => Number(match[1]))
-    .filter(Number.isFinite);
-  const text = String(raw || "")
-    .replace(/@@tikzkit-picture-\d+@@/g, "")
-    .replace(/%[^\n]*/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  return { column, pictureIndices, text };
+  const content = String(raw || "").replace(/%[^\n]*/g, "").replace(/\s+/g, " ").trim();
+  // Keep the original order and glue when a cell contains more than one
+  // inline box. The picture inventory still uses the flat index list.
+  const runs = [];
+  const pictureIndices = [];
+  const parts = content.split(/@@tikzkit-picture-(\d+)@@/g);
+  for (const [i, part] of parts.entries()) {
+    if (i % 2) {
+      pictureIndices.push(Number(part));
+      runs.push({ picture: Number(part) });
+    } else {
+      if (part.startsWith(" ")) runs.push({ space: true });
+      if (part.trim()) {
+        runs.push({ text: part.trim() });
+        if (part.endsWith(" ")) runs.push({ space: true });
+      }
+    }
+  }
+  const text = parts.filter((_, i) => i % 2 === 0).join("").trim();
+  return { column, pictureIndices, text, ...(runs.length > 1 && { runs }) };
 }
 
 function emptyTabularCell(column) {
   return { column, pictureIndices: [], text: "" };
-}
-
-function createTabularRow(index, columnCount, rulesBefore = 0, blank = false) {
-  return {
-    index,
-    cells: Array.from({ length: columnCount }, (_unused, column) => emptyTabularCell(column)),
-    rulesBefore,
-    blank
-  };
 }
 
 function collectStyleDefinitions(source) {

@@ -1,6 +1,6 @@
 import { applyPathDecoration, supportedPathDecoration, decoratedSnakeOmitsArrowPaintBounds } from "../tikz/decorations/path.js";
 import { literalRegisterLengthCm, parseFinitePgfLength } from "./units.js";
-import { tabularCellCenterY, tabularCellTextLayout } from "./tabularText.js";
+import { appendTabularPictureLayout } from "./tabularPictures.js";
 import { coordinateComponentHasDimension, parseCoordinateCanvasDimension, parseCoordinateFactor, resolveImplicitTwoPartCoordinate } from "./coordinateComponents.js";
 import { layoutNativeMath } from "../tex/mathBox.js";
 import { layoutNativeText, layoutNativeTextRun, nativeTypewriterFont } from "../tex/textBox.js";
@@ -171,7 +171,7 @@ import {
   TO_PATH_START_ALIAS,
   TO_PATH_TARGET_ALIAS
 } from "../tikz/libraries/topaths.js";
-import { evaluateMath, MathExpressionError, normalizeImplicitLengthProducts, parseDimension, roundNumber, roundPoint, substituteTextVariables, substituteVariables, withDimensionFont, withMathDiagnostics } from "./math.js";
+import { evaluateMath, MathExpressionError, normalizeImplicitLengthProducts, parseDimension, parseDimensionResult, roundNumber, roundPoint, substituteTextVariables, substituteVariables, withDimensionFont, withMathDiagnostics } from "./math.js";
 import { createPgfRandom } from "./pgfRandom.js";
 import {
   effectiveMathFontScale,
@@ -448,7 +448,8 @@ export function interpretTikz(ast, options = {}) {
       addFramedPicture(targetIr, pictureStart, env);
     }
     if (isTabularPicture) {
-      tabularPictureIrs.set(picture.figureIndex ?? pictureIndex, targetIr);
+      tabularPictureIrs.set(picture.figureIndex ?? pictureIndex,
+        tabularPictureBox(targetIr, pictureOptions.baseline, env, diagnostics));
     } else if (inlinePictureLayout) {
       const layout = appendInlinePicture(ir, targetIr, {
         ast,
@@ -464,7 +465,7 @@ export function interpretTikz(ast, options = {}) {
     visiblePictureIndex += 1;
   }
 
-  appendTabularPictureLayouts(ir, ast.tabularLayouts || [], tabularPictureIrs);
+  appendTabularPictureLayouts(ir, ast, tabularPictureIrs);
 
   // Keep the document-wide semantic coordinate registry observable on the
   // returned scene graph. Inline multi-picture placement can translate paint
@@ -507,227 +508,34 @@ function appendInlinePicture(documentIr, pictureIr, context) {
   };
 }
 
-const TABULAR_COLUMN_PADDING = parseDimension("6pt", {});
-// LaTeX's normal tabular strut already occupies the 12pt text-box height;
-// adding arbitrary vertical cell padding makes every regular row too tall.
-const TABULAR_ROW_PADDING = 0;
-const TABULAR_TEXT_HEIGHT = parseDimension("12pt", {});
-const TABULAR_EMPTY_ROW_HEIGHT = parseDimension("11pt", {});
-const TABULAR_BLOCK_GAP = 0.45;
-
-// A document tabular is a measuring layout, not a TikZ transform. Evaluate
-// every picture in its own local coordinate space, then reproduce TeX's
-// column-width / row-height pass before translating paint items into the
-// document scene. This keeps TikZ semantics in the engine and SVG details in
-// the renderer.
-function appendTabularPictureLayouts(documentIr, layouts, pictureIrs) {
-  if (!layouts?.length) return;
-  for (const layout of layouts) {
-    const rendered = new Map();
-    for (const row of layout.rows || []) {
-      for (const cell of row.cells || []) {
-        for (const pictureIndex of cell.pictureIndices || []) {
-          const pictureIr = pictureIrs.get(pictureIndex);
-          if (!pictureIr) continue;
-          const items = [...(pictureIr.backgroundItems || []), ...(pictureIr.items || [])];
-          const bounds = computeItemsBoundingBox(items, null);
-          if (bounds) rendered.set(pictureIndex, { pictureIr, bounds });
-        }
-      }
-    }
-    appendSingleTabularPictureLayout(documentIr, layout, rendered);
-  }
-}
-
-function appendSingleTabularPictureLayout(documentIr, layout, rendered) {
-  const columns = layout.columns || [];
-  if (!columns.length) return;
-  const rows = layout.rows || [];
-  const pairedTable = columns.some(column => column.separatorPair);
-  const textBoxes = new Map();
-  const columnContentWidths = columns.map(() => 0);
-  const columnPairedTextMetrics = columns.map(() => ({ left: 0, right: 0 }));
-  const rowContentHeights = rows.map((row) => row.blank ? 0 : TABULAR_TEXT_HEIGHT);
-  const rowAscents = rows.map(() => TABULAR_TEXT_HEIGHT * 0.7);
-  const rowDepths = rows.map(() => TABULAR_TEXT_HEIGHT * 0.3);
-
-  for (const row of rows) {
-    for (const cell of row.cells || []) {
-      const column = Number(cell.column);
-      if (!Number.isInteger(column) || column < 0 || column >= columns.length) continue;
-      let cellHeight = cell.text ? TABULAR_TEXT_HEIGHT : 0;
-      const textLayout = tabularCellTextLayout(cell.text, pairedTable);
-      textBoxes.set(cell, textLayout);
-      let cellWidth = textLayout.width;
-      if (textLayout.alignment) {
-        columnPairedTextMetrics[column].left = Math.max(columnPairedTextMetrics[column].left, textLayout.left.width);
-        columnPairedTextMetrics[column].right = Math.max(columnPairedTextMetrics[column].right, textLayout.right.width);
-      }
-      if (pairedTable) {
-        rowAscents[row.index] = Math.max(rowAscents[row.index], textLayout.height || 0);
-        rowDepths[row.index] = Math.max(rowDepths[row.index], textLayout.depth || 0);
-      }
-      for (const pictureIndex of cell.pictureIndices || []) {
-        const renderedPicture = rendered.get(pictureIndex);
-        if (!renderedPicture) continue;
-        cellWidth = Math.max(cellWidth, renderedPicture.bounds.maxX - renderedPicture.bounds.minX);
-        cellHeight = Math.max(cellHeight, renderedPicture.bounds.maxY - renderedPicture.bounds.minY);
-      }
-      columnContentWidths[column] = Math.max(columnContentWidths[column], cellWidth);
-      rowContentHeights[row.index] = Math.max(rowContentHeights[row.index], cellHeight || TABULAR_TEXT_HEIGHT);
+// PGF resolves the picture baseline at the end of the picture, while its
+// local anchors still exist. A bare baseline is 0pt; no key means picminy.
+function tabularPictureBox(ir, value, env, diagnostics) {
+  const items = [...ir.backgroundItems, ...ir.items];
+  const bounds = computeCurrentBoundingBox(ir, true);
+  let baseline = bounds.minY;
+  if (value === true) baseline = 0;
+  else if (typeof value === "string" && value !== "default") {
+    const raw = stripOuterBraces(value).trim();
+    if (raw.startsWith("(")) {
+      const point = resolveCoordinate(raw, { ...env, currentBoundingBox: () => bounds }, diagnostics);
+      if (Number.isFinite(point?.y)) baseline = point.y;
+    } else {
+      const result = parseDimensionResult(raw, env.variables, { font: env.currentFont });
+      if (result.ok) baseline = result.value;
+      else diagnostics.push(result.diagnostic);
     }
   }
-
-  for (const [i, pair] of columnPairedTextMetrics.entries()) {
-    // TeX measures each physical column first. A spanning header's excess
-    // width accrues to the final column; it does not move their shared join.
-    columnContentWidths[i] = Math.max(columnContentWidths[i], pair.left + pair.right);
-  }
-  const columnWidths = columnContentWidths.map((width) => Math.max(pairedTable ? 0 : TABULAR_TEXT_HEIGHT, width) + TABULAR_COLUMN_PADDING * 2);
-  const rowHeights = rowContentHeights.map((height, index) => rows[index].blank
-    ? TABULAR_EMPTY_ROW_HEIGHT
-    : Math.max(rowAscents[index] + rowDepths[index], height) + TABULAR_ROW_PADDING * 2);
-  const existingBounds = computeItemsBoundingBox([
-    ...(documentIr.backgroundItems || []),
-    ...(documentIr.items || [])
-  ], null);
-  const originX = existingBounds ? existingBounds.maxX + TABULAR_BLOCK_GAP : 0;
-  const originY = existingBounds ? existingBounds.maxY : 0;
-  const columnStarts = [];
-  let tableWidth = 0;
-  for (const width of columnWidths) {
-    columnStarts.push(tableWidth);
-    tableWidth += width;
-  }
-  const tableHeight = rowHeights.reduce((total, height) => total + height, 0);
-  // A tabular's TeX box includes its calculated column separation and row
-  // struts, not merely the ink bounds of its glyphs. Keep that box in the
-  // scene graph as a non-rendered bbox so SVG cropping follows TeX layout.
-  documentIr.backgroundItems.push(createBoundingBoxShape([
-    moveToCommand({ x: originX, y: originY }),
-    lineToCommand({ x: originX + tableWidth, y: originY }),
-    lineToCommand({ x: originX + tableWidth, y: originY - tableHeight }),
-    lineToCommand({ x: originX, y: originY - tableHeight }),
-    closePathCommand()
-  ], { subtype: "tabular-layout-bounds" }));
-  const rowCenters = [];
-  let cursorY = originY;
-  for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
-    const row = rows[rowIndex];
-    if (row.rulesBefore) addTabularHorizontalRules(documentIr.backgroundItems, originX, cursorY, tableWidth, row.rulesBefore);
-    const height = rowHeights[rowIndex];
-    rowCenters[rowIndex] = cursorY - height / 2;
-    cursorY -= height;
-  }
-  const lastRow = rows.at(-1);
-  if (lastRow?.rulesAfter) addTabularHorizontalRules(documentIr.backgroundItems, originX, cursorY, tableWidth, lastRow.rulesAfter);
-  addTabularVerticalRules(documentIr.backgroundItems, originX, originY, columns, columnWidths, tableHeight);
-
-  for (const row of rows) {
-    const centerY = rowCenters[row.index];
-    const baseline = pairedTable ? centerY + rowHeights[row.index] / 2 - rowAscents[row.index] : undefined;
-    for (const cell of row.cells || []) {
-      const column = Number(cell.column);
-      if (!Number.isInteger(column) || column < 0 || column >= columns.length) continue;
-      const contentWidth = columnContentWidths[column];
-      const contentLeft = originX + columnStarts[column] + TABULAR_COLUMN_PADDING;
-      for (const pictureIndex of cell.pictureIndices || []) {
-        const renderedPicture = rendered.get(pictureIndex);
-        if (!renderedPicture) continue;
-        const bounds = renderedPicture.bounds;
-        const width = bounds.maxX - bounds.minX;
-        const centerX = tabularContentAnchorX(columns[column].align, contentLeft, contentWidth, width);
-        const dx = centerX - (bounds.minX + width / 2);
-        const dy = centerY - (bounds.minY + (bounds.maxY - bounds.minY) / 2);
-        const items = [...(renderedPicture.pictureIr.backgroundItems || []), ...renderedPicture.pictureIr.items];
-        translateItems(items, dx, dy);
-        documentIr.items.push(...items);
-      }
-      if (cell.text) {
-        const textLayout = textBoxes.get(cell);
-        if (textLayout.alignment) {
-          const pairedAnchorX = contentLeft + columnPairedTextMetrics[column].left;
-          for (const [box, side, anchor] of [[textLayout.left, "leading", "end"], [textLayout.right, "trailing", "start"]]) {
-            if (!box.text) continue;
-            documentIr.items.push(createTextShape(
-              box.text,
-              pairedAnchorX,
-              tabularCellCenterY(box, baseline, centerY),
-              tabularTextStyle(),
-              { subtype: "tabular-" + textLayout.alignment + "-" + side, svgTextAnchor: anchor, svgTextX: pairedAnchorX, font: createFontSpec() }
-            ));
-          }
-          continue;
-        }
-        const textX = tabularTextAnchorX(columns[column].align, contentLeft, contentWidth);
-        documentIr.items.push(createTextShape(
-          textLayout.text,
-          textX,
-          tabularCellCenterY(textLayout, baseline, centerY),
-          tabularTextStyle(),
-          {
-            subtype: "tabular-text",
-            svgTextAnchor: tabularSvgTextAnchor(columns[column].align),
-            svgTextX: textX,
-            font: createFontSpec()
-          }
-        ));
-      }
-    }
-  }
+  return { items, bounds, baseline };
 }
 
-function tabularContentAnchorX(align, left, width, itemWidth) {
-  if (align === "l") return left + itemWidth / 2;
-  if (align === "r") return left + width - itemWidth / 2;
-  return left + width / 2;
-}
-
-function tabularTextAnchorX(align, left, width) {
-  if (align === "l") return left;
-  if (align === "r") return left + width;
-  return left + width / 2;
-}
-
-function tabularSvgTextAnchor(align) {
-  if (align === "l") return "start";
-  if (align === "r") return "end";
-  return "middle";
-}
-
-function tabularTextStyle() {
-  return {
-    stroke: "none",
-    fill: "black",
-    textFill: "black",
-    lineWidth: lineWidthFromPt(0.4),
-    fontScale: 1,
-    fontSizeBaseScale: 1,
-    fontFamily: TIKZ_FONT_FAMILY
-  };
-}
-
-function addTabularHorizontalRules(items, x, y, width, count) {
-  for (let index = 0; index < count; index += 1) {
-    const ruleY = y - index * parseDimension("2pt", {});
-    items.push(createPathShape(
-      [moveToCommand({ x, y: ruleY }), lineToCommand({ x: x + width, y: ruleY })],
-      { stroke: "black", fill: "none", lineWidth: lineWidthFromPt(0.4) },
-      { subtype: "tabular-hline" }
-    ));
-  }
-}
-
-function addTabularVerticalRules(items, x, top, columns, widths, height) {
-  let cursorX = x;
-  for (let index = 0; index < columns.length; index += 1) {
-    cursorX += widths[index];
-    if (!columns[index].rightRule) continue;
-    items.push(createPathShape(
-      [moveToCommand({ x: cursorX, y: top }), lineToCommand({ x: cursorX, y: top - height })],
-      { stroke: "black", fill: "none", lineWidth: lineWidthFromPt(0.4) },
-      { subtype: "tabular-vrule" }
-    ));
+function appendTabularPictureLayouts(ir, ast, pictures) {
+  const arrayPackage = ast.packages?.some(pkg => (pkg.name || pkg) === "array");
+  for (const layout of ast.tabularLayouts || []) {
+    const previous = computeItemsBoundingBox([...ir.backgroundItems, ...ir.items], null);
+    appendTabularPictureLayout(ir, layout, pictures, {
+      x: previous ? previous.maxX + 0.45 : 0, y: previous?.maxY ?? 0, arrayPackage, translateItems
+    });
   }
 }
 
@@ -6836,8 +6644,49 @@ function createNode(statement, env, ir, diagnostics) {
   );
 }
 
+// tikz.code.tex executes the enclosing node's text font before its body.
+// Consequently a nested picture uses that font even for em/ex dimensions.
+// Measure locally: the outer anchor must not move the nested scene twice.
+function measureInlineNodePicture(inline, options, env, diagnostics) {
+  const font = resolvedTextFontSpec("", options, env);
+  const child = scopeEnvironment({
+    ...env, currentFont: font, coordinates: {}, nodes: {},
+    transform: identityTransform(), canvasTransform: identityTransform(), canvasScale: 1
+  }, inline.options);
+  const scene = createSceneGraph({ backgroundItems: [] });
+  const inner = createNode(inline.node, child, scene, diagnostics);
+  const items = [...scene.backgroundItems, ...scene.items];
+  // Split sections include the internal separators, not the enclosing pen.
+  for (const item of items) {
+    if (item.shape === "rectangleSplit") item.strokeBoundsIncluded = false;
+  }
+  const bounds = computeCurrentBoundingBox(scene, true);
+  const glue = inline.trailingSpace ? layoutNativeText(" ", font)?.width || 0 : 0;
+  const width = bounds.maxX - bounds.minX + glue / TEX_PT_PER_CM;
+  const height = bounds.maxY - bounds.minY;
+  return {
+    width, height,
+    place(point, ir) {
+      const dx = point.x - width / 2 - bounds.minX;
+      const dy = point.y - height / 2 - bounds.minY;
+      translateItems(items, dx, dy);
+      ir.items.push(...items);
+      // pgf@shape@interpictureshift uses saved page positions, not the
+      // glue of the containing hbox. Without remember picture the saved
+      // node transform stays local even when the paint has moved.
+      const record = child.nodes[inner?.name];
+      if (record) registerNodeRecord(inner.name, record, env);
+    }
+  };
+}
+
 function createNodeWithOptions(statement, expandedOptions, env, ir, diagnostics, localOptions) {
-  const rawText = resolveNodeTextContent(statement.text, expandedOptions);
+  const inline = statement.inlinePicture && measureInlineNodePicture(statement.inlinePicture, expandedOptions, env, diagnostics);
+  if (inline) {
+    expandedOptions["text width"] ??= inline.width + "cm";
+    expandedOptions["text height"] ??= inline.height + "cm";
+  }
+  const rawText = inline ? "" : resolveNodeTextContent(statement.text, expandedOptions);
   expandedOptions = applyOuterMinipageTextWidth(expandedOptions, rawText, env);
   const resolvedText = resolveTextContent(rawText, env);
   if (isMatrixNodeOptions(expandedOptions)) {
@@ -6913,6 +6762,9 @@ function createNodeWithOptions(statement, expandedOptions, env, ir, diagnostics,
   const node = {
     at: point,
     text,
+    // pgfcorescopes resets the global line-width register on picture
+    // entry. The surrounding graphics state still paints its original pen.
+    ...(inline && !Object.keys(localOptions).some(optionSetsLineWidth) && { boundsLineWidth: lineWidthFromPt(.4) }),
     options: expandedOptions,
     name,
     size,
@@ -6944,6 +6796,7 @@ function createNodeWithOptions(statement, expandedOptions, env, ir, diagnostics,
   }, env);
   const chainUpdate = updateChainState(expandedOptions, env, displayPoint, positioningSize, { name, nodeRecord });
   addNodeItems(node, ir, env);
+  if (inline) inline.place(displayPoint, ir);
   addChainJoinPath(chainUpdate, expandedOptions, env, ir, diagnostics);
   const petriContinuation = env.petriLoaded && appendPetriTokens({ name, ...nodeRecord }, localOptions, env, ir, diagnostics);
   const attached = statement.path?.segments;
@@ -10142,6 +9995,7 @@ function addNodeItemsWithFont(node, ir, env) {
       y: point.y,
       width: size.width,
       height: size.height,
+      ...(node.boundsLineWidth !== undefined && { boundsLineWidth: node.boundsLineWidth }),
       // Rectangle dimensions describe the PGF background path. Outer sep
       // belongs to anchors; half the painted pen belongs to the picture.
       strokeBoundsIncluded: size.strokeBoundsIncluded ?? (!plainRectangle && shape !== "circle" && shape !== "circleSolidus" && shape !== "ellipse" && shape !== "ellipseSplit" && shape !== "semicircle" && shape !== "magnifyingGlass" && !isSymbolForbiddenSignShape(shape)),
@@ -18141,6 +17995,16 @@ function rectangleSplitLocalAnchor(anchor, size = {}) {
   const logicalPart = layout.logicalParts?.[index];
   const part = logicalPart ? layout.parts[logicalPart.visibleIndex] : layout.parts[index];
   if (!part) return null;
+  if (!match[2]) {
+    // PGF saves text origins before applying outer sep to the border.
+    // Scaling them by the routing box would push the end cells apart.
+    const width = Number(size.visibleWidth) || layout.size.width;
+    const height = Number(size.visibleHeight) || layout.size.height;
+    return {
+      x: part.originX * width / Math.max(layout.size.width, 1e-9),
+      y: part.originY * height / Math.max(layout.size.height, 1e-9)
+    };
+  }
   if (!layout.horizontal) {
     const xScale = (Number(size.width) || layout.size.width) / Math.max(layout.size.width, 1e-9);
     const yScale = (Number(size.height) || layout.size.height) / Math.max(layout.size.height, 1e-9);
@@ -18148,30 +18012,21 @@ function rectangleSplitLocalAnchor(anchor, size = {}) {
     const centerY = part.centerY * yScale;
     const halfWidth = (Number(size.width) || layout.size.width) / 2;
     const halfPartHeight = (part.height * yScale) / 2;
-    const originX = (Number(part.originX) || 0) * xScale;
-    const originY = (Number(part.originY) || 0) * yScale;
     if (match[2] === "north") return { x: centerX, y: centerY + halfPartHeight };
     if (match[2] === "south") return { x: centerX, y: centerY - halfPartHeight };
     if (match[2] === "east") return { x: halfWidth, y: centerY };
     if (match[2] === "west") return { x: -halfWidth, y: centerY };
-    if (match[2] === "split") return { x: 0, y: centerY - halfPartHeight };
-    return { x: originX, y: originY };
+    return { x: 0, y: centerY - halfPartHeight };
   }
   const scale = (Number(size.width) || layout.size.width) / Math.max(layout.size.width, 1e-9);
   const centerX = part.centerX * scale;
   const halfPartWidth = (part.width * scale) / 2;
-  const originX = (part.originX ?? (part.centerX - part.width / 2 + (layout.innerXSep || 0))) * scale;
-  const yScale = (Number(size.height) || layout.size.height) / Math.max(layout.size.height, 1e-9);
-  const originY = (Number(part.originY) || 0) * yScale;
   const halfHeight = (Number(size.height) || layout.size.height) / 2;
   if (match[2] === "north") return { x: centerX, y: halfHeight };
   if (match[2] === "south") return { x: centerX, y: -halfHeight };
   if (match[2] === "east") return { x: centerX + halfPartWidth, y: 0 };
   if (match[2] === "west") return { x: centerX - halfPartWidth, y: 0 };
-  if (match[2] === "split") return { x: centerX + halfPartWidth, y: 0 };
-  // PGF's bare part anchors are the origins of the part text boxes, not
-  // the geometric centers of the split cells.
-  return { x: originX, y: originY };
+  return { x: centerX + halfPartWidth, y: 0 };
 }
 
 function circleSplitLocalAnchor(anchor, size = {}) {

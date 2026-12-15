@@ -54,7 +54,7 @@ export function computeSvgBounds(items, options = {}) {
       itemBounds.maxY = Math.max(itemBounds.maxY, y);
     };
     if (item.type === "nodeBox") {
-      const pen = item.strokeBoundsIncluded ? 0 : strokePadding(item.style, unit);
+      const pen = item.strokeBoundsIncluded ? 0 : strokePadding(item.style, unit, item.boundsLineWidth);
       // PGF inflates the transformed rectangle's canvas extents, not its
       // unrotated corners. Inflating first overcounts a slanted border.
       const canvasPad = item.shape === "rectangle" ? pen : 0;

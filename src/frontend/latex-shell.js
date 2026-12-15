@@ -167,7 +167,6 @@ export function preprocessTikzSource(source, options = {}) {
   expanded = expandPictureCommands(expanded, diagnostics);
   expanded = expandStaticPgfmathMacrosBeforePictures(expanded);
   expanded = lowerTikzmarkMathOverlays(expanded);
-  expanded = lowerNestedInlineTikzNodes(expanded);
   expanded = expandTexNewifConditionals(expanded);
   expanded = expandBraidMacros(expanded, diagnostics);
   expanded = terminatePgfTransformStatements(expanded);
@@ -397,124 +396,6 @@ function stripTexLayoutLengthCommands(source) {
   return output;
 }
 
-function lowerNestedInlineTikzNodes(source) {
-  const text = String(source || "");
-  let output = "";
-  let cursor = 0;
-  let generatedName = 0;
-  while (cursor < text.length) {
-    const start = text.indexOf("\\node", cursor);
-    if (start === -1) {
-      output += text.slice(cursor);
-      break;
-    }
-    if (/[A-Za-z@]/.test(text[start + "\\node".length] || "")) {
-      output += text.slice(cursor, start + "\\node".length);
-      cursor = start + "\\node".length;
-      continue;
-    }
-    const outer = parseInlineNodeStatement(text, start);
-    const nested = outer ? parseNestedTikzNode(outer.body) : null;
-    if (!outer || !nested) {
-      output += text.slice(cursor, start + 1);
-      cursor = start + 1;
-      continue;
-    }
-
-    const name = nested.name || `tikzkit-inline-node-${++generatedName}`;
-    const innerOptions = `[${[nested.options, nestedInlineNodeShift(nested.options)].filter(Boolean).join(",")}]`;
-    const outerOptions = [outer.options, nestedOuterNodePadding(outer.options), `fit=(${name})`].filter(Boolean).join(",");
-    const outerName = outer.name ? ` (${outer.name})` : "";
-    const replacement = [
-      // A bare outer \node is placed at the current point, which is the
-      // picture origin for a standalone node. Keep the nested inline picture
-      // at that same point so its split-part anchors remain addressable.
-      `\\node${innerOptions} (${name}) at ${outer.at || "(0,0)"} {${nested.body}};`,
-      `\\begin{scope}[on background layer]`,
-      `\\node[${outerOptions}]${outerName} {};`,
-      `\\end{scope}`
-    ].join("\n");
-    output += text.slice(cursor, start) + replacement;
-    cursor = outer.end;
-  }
-  return output;
-}
-
-function nestedOuterNodePadding(rawOptions = "") {
-  const options = parseOptions(rawOptions);
-  if (options["inner sep"] !== undefined || options["inner xsep"] !== undefined || options["inner ysep"] !== undefined) return "";
-  // An inline \tikz picture is a TeX box. In the common multiline form its
-  // trailing source whitespace contributes one cmtt10 cell on the right. A
-  // fit node already includes half of the inner node's stroke on each side,
-  // so its explicit separation is reduced by that amount.
-  return "inner xsep=0.5964em,inner ysep=0.3333em,xshift=0.2625em";
-}
-
-function nestedInlineNodeShift(rawOptions = "") {
-  const options = parseOptions(rawOptions);
-  if (options.xshift !== undefined) return "";
-  // The semicolon and following TeX space make the inline picture box one
-  // cmtt10 cell wider on the right. PGF therefore centers the visible node
-  // half a cell (0.2625em) left of the surrounding node's requested point.
-  return "xshift=-0.2625em";
-}
-
-function parseNestedTikzNode(body) {
-  const source = String(body || "").trim();
-  if (!source.startsWith("\\tikz") || /[A-Za-z@]/.test(source["\\tikz".length] || "")) return null;
-  let cursor = skipWhitespace(source, "\\tikz".length);
-  if (source[cursor] === "[") {
-    const pictureOptions = extractBalanced(source, cursor, "[", "]");
-    if (!pictureOptions) return null;
-    cursor = skipWhitespace(source, pictureOptions.end);
-  }
-  if (!source.startsWith("\\node", cursor) || /[A-Za-z@]/.test(source[cursor + "\\node".length] || "")) return null;
-  const node = parseInlineNodeStatement(source, cursor);
-  if (!node) return null;
-  const trailing = source.slice(node.end).trim();
-  if (trailing) return null;
-  return node;
-}
-
-function parseInlineNodeStatement(source, start) {
-  let cursor = skipWhitespace(source, start + "\\node".length);
-  let options = "";
-  let name = "";
-  let at = "";
-  if (source[cursor] === "[") {
-    const parsedOptions = extractBalanced(source, cursor, "[", "]");
-    if (!parsedOptions) return null;
-    options = parsedOptions.content.trim();
-    cursor = skipWhitespace(source, parsedOptions.end);
-  }
-  if (source[cursor] === "(") {
-    const parsedName = extractBalanced(source, cursor, "(", ")");
-    if (!parsedName) return null;
-    name = parsedName.content.trim();
-    cursor = skipWhitespace(source, parsedName.end);
-  }
-  if (source.slice(cursor, cursor + 2) === "at" && !/[A-Za-z@]/.test(source[cursor + 2] || "")) {
-    cursor = skipWhitespace(source, cursor + 2);
-    if (source[cursor] !== "(") return null;
-    const parsedAt = extractBalanced(source, cursor, "(", ")");
-    if (!parsedAt) return null;
-    at = `(${parsedAt.content})`;
-    cursor = skipWhitespace(source, parsedAt.end);
-  }
-  if (!name && source[cursor] === "(") {
-    const parsedName = extractBalanced(source, cursor, "(", ")");
-    if (!parsedName) return null;
-    name = parsedName.content.trim();
-    cursor = skipWhitespace(source, parsedName.end);
-  }
-  if (source[cursor] !== "{") return null;
-  const body = extractBalanced(source, cursor, "{", "}");
-  if (!body) return null;
-  cursor = skipWhitespace(source, body.end);
-  if (source[cursor] === ";") cursor += 1;
-  return { options, name, at, body: body.content, end: cursor };
-}
-
 function stripTexComments(source) {
   let output = "";
   let inComment = false;
@@ -523,7 +404,13 @@ function stripTexComments(source) {
     if (inComment) {
       if (char === "\n" || char === "\r") {
         inComment = false;
-        output += char;
+        // In horizontal mode a commented endline supplies no interword
+        // glue. Preserve other line boundaries for line-oriented readers.
+        let next = index + (char === "\r" && source[index + 1] === "\n" ? 2 : 1);
+        while (source[next] === " " || source[next] === "\t") next++;
+        if (source.startsWith("\\begin{tikzpicture}", next) || output.endsWith("\\end{tikzpicture}") ||
+            (output.endsWith(";") && source[next] === "}")) index = next - 1;
+        else output += char;
       }
       continue;
     }
