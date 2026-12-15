@@ -1,0 +1,41 @@
+\documentclass{article}
+\usepackage{tikz}
+\usetikzlibrary{shapes.multipart}
+\newcommand\accentprobe[2]{%
+  \setbox0=\hbox{$#2$}%
+  \typeout{ACCENT #1: \the\wd0,\the\ht0,\the\dp0}%
+  \noindent #1: \copy0\par
+}
+\tracingoutput=1
+\showboxbreadth=100
+\showboxdepth=100
+\begin{document}
+\accentprobe{dot}{\dot q}
+\accentprobe{ddot}{\ddot q}
+\accentprobe{tilde}{\tilde f}
+\accentprobe{bar}{\bar f}
+\accentprobe{acute}{\acute x}
+\accentprobe{grave}{\grave x}
+\accentprobe{check}{\check x}
+\accentprobe{check-sub}{\check{S}_i}
+\accentprobe{tilde-q}{\tilde q}
+\accentprobe{breve}{\breve x}
+\accentprobe{ring}{\mathring x}
+\accentprobe{formula}{p(t)=m\dot q(t)}
+\accentprobe{inverse}{\bar f^{-1}}
+\accentprobe{both}{\dot q^2_1}
+\accentprobe{group}{\dot{xy}}
+\accentprobe{script}{\scriptstyle\ddot{\theta}_2}
+\accentprobe{nested}{\bar{\dot q}}
+{\small\accentprobe{small}{\bar i}}
+{\boldmath\accentprobe{bold}{\dot x}}
+\begin{tikzpicture}
+  \node[ellipse split,draw,thick,inner xsep=7pt,inner ysep=4pt,
+        minimum width=30mm,minimum height=24mm] (state)
+        {$q(t)$\nodepart{lower}$p(t)=m\dot q(t)$};
+  \foreach \a in {east,lower,north west}{
+    \pgfpointanchor{state}{\a}\pgfgetlastxy{\ax}{\ay}
+    \typeout{ANCHOR \a: \ax,\ay}
+  }
+\end{tikzpicture}
+\end{document}

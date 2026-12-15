@@ -1978,23 +1978,24 @@ test("can render math as plain SVG text for raster comparison tools", () => {
   assert.doesNotMatch(svg, /<foreignObject /);
 });
 
-test("renders textcolor commands inside SVG math fallback as colored tspans", () => {
-  const svg = renderSvg(
-    {
-      items: [
-        {
-          type: "textNode",
-          x: 0,
-          y: 0,
-          text: String.raw`$\textcolor{blue}{y_{1} < \bar{y}_1}\, \& \, \textcolor{orange}{y_{2} > \bar{y}_2}$`,
-          style: { fill: "black" }
-        }
-      ],
-      coordinates: {}
-    },
-    { mathRenderer: "svg-text" }
-  );
+test("textcolor scopes include the accent and scripts in native math and the SVG fallback", () => {
+  const text = String.raw`$\textcolor{blue}{y_{1} < \bar{y}_1}\, \& \, \textcolor{orange}{y_{2} > \bar{y}_2}$`;
+  const render = font => renderSvg({
+    items: [{ type: "textNode", x: 0, y: 0, text, style: { fill: "black" }, font }],
+    coordinates: {}
+  }, { mathRenderer: "svg-text" });
+  const native = assertNativeText(render(), "y1<\u00afy1&y2>\u00afy2");
+  assert.deepEqual(native.glyphs.map(g => g.fill), [
+    ...Array(6).fill("blue"), "black", ...Array(6).fill("rgb(255 128 0)")
+  ]);
+  for (const i of [3, 10]) {
+    assert.equal(native.glyphs[i].family, "TikZKitCMR10");
+    assert.equal(native.glyphs[i + 2].size, 7);
+    assert.ok(native.glyphs[i + 2].y > native.glyphs[i + 1].y);
+  }
 
+  // Sans math still takes the SVG fallback rather than the OT1 accent path.
+  const svg = render({ mathVersion: "sans" });
   assert.doesNotMatch(svg, /textcolor/);
   assert.match(svg, /<tspan fill="blue"><tspan>y/);
   assert.match(svg, /<tspan fill="rgb\(255 128 0\)"><tspan>y/);
@@ -2914,18 +2915,23 @@ test("binds an unbraced vector accent to the following math atom before its subs
   assert.doesNotMatch(svg, />vec\s|\\vec/);
 });
 
-test("preserves tilde accents in SVG math text fallback", () => {
+test("uses the OT1 tilde in native math and preserves the accent in the SVG fallback", () => {
   const text = mathFallbackText(String.raw`\tilde q`);
   assert.equal(text, "q̃");
 
-  const svg = renderSvg(
+  const render = font => renderSvg(
     {
-      items: [{ type: "textNode", x: 0, y: 0, text: String.raw`$\tilde q$`, style: { fill: "black" } }],
+      items: [{ type: "textNode", x: 0, y: 0, text: String.raw`$\tilde q$`, style: { fill: "black" }, font }],
       coordinates: {}
     },
     { mathRenderer: "svg-text" }
   );
 
+  const [tilde, q] = assertNativeText(render(), "\u02dcq").glyphs;
+  assert.equal(tilde.family, "TikZKitCMR10");
+  assert.ok(Math.abs(tilde.x - q.x - 0.74481) < 0.001);
+  assert.equal(tilde.y, q.y);
+  const svg = render({ mathVersion: "sans" });
   assert.match(svg, />q̃</);
   assert.doesNotMatch(svg, /tilde q|\\tilde/);
 });

@@ -6,6 +6,11 @@ from fontTools.tfmLib import TFM
 from fontTools.ttLib import TTFont
 
 
+# OT1 slot 0x60 prints an opening quote. Keep that text mapping, and expose
+# the distinct slot 0x12 accent in both the math metrics and browser cmap.
+OT1_MATH_ALIASES = {"\u02cb": (0x12, "grave")}
+
+
 def first_match_programs(tfm):
     """Keep TeX's first matching lig/kern instruction, not the last one.
 
@@ -60,6 +65,11 @@ def character_map(encoding, role):
         char = overrides.get(slot, {"ff":"\ufb00", "fi":"\ufb01", "fl":"\ufb02", "ffi":"\ufb03", "ffl":"\ufb04"}.get(name, agl.toUnicode(name)))
         if name != ".notdef" and len(char) == 1:
             result.setdefault(char, (slot, name))
+    if role in ("CMR", "CMBX"):
+        for char, (slot, name) in OT1_MATH_ALIASES.items():
+            if encoding[slot] != name:
+                raise ValueError(f"Expected {role} slot {slot} to be {name}")
+            result[char] = (slot, name)
     return result
 
 

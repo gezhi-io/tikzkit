@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { decodeWoffFont } from "../scripts/font-raster-assets.js";
+import { fontManifest } from "../src/fonts/manifest.js";
 
 function sfntTable(view, tag) {
   const tableCount = view.getUint16(4);
@@ -57,6 +59,20 @@ function advanceWidth(view, glyphIndex) {
   const metricIndex = Math.min(glyphIndex, longMetricCount - 1);
   return view.getUint16(hmtx + metricIndex * 4);
 }
+
+test("packaged OT1 math fonts distinguish the grave accent from the opening quote", async () => {
+  const faces = fontManifest.filter(face => /^TikZKitCM(R|BX)\d+$/.test(face.family));
+  assert.equal(faces.length, 15);
+  for (const face of faces) {
+    const bytes = decodeWoffFont(await readFile(new URL("../web/fonts/" + face.file, import.meta.url)));
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const grave = cmapGlyphIndex(view, 0x02cb);
+    const quote = cmapGlyphIndex(view, 0x2018);
+    assert.notEqual(grave, 0, face.file);
+    assert.equal(cmapGlyphIndex(view, 0x60), quote, face.file);
+    assert.notEqual(grave, quote, face.file);
+  }
+});
 
 test("Computer Modern optical fonts map Unicode space to blank TeX spacing instead of suppress", async () => {
   const files = [

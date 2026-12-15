@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { measuredMinRadiusCm } from "./helpers/round-node-minima.js";
-import { assertNativePlainText } from "./helpers/native-math-svg.js";
+import { assertNativePlainText, assertNativeText } from "./helpers/native-math-svg.js";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { parseTikz, interpretTikz, tikzToSvg } from "../src/index.js";
@@ -3855,11 +3855,20 @@ test("keeps TeX subscript formula node widths close to native TikZ metrics", () 
 });
 
 test("renders check accent math labels without spelling out the command", () => {
-  const result = tikzToSvg(String.raw`
+  const source = String.raw`
 \begin{tikzpicture}
   \node at (0,0) {$\check{S}_i$};
-\end{tikzpicture}`, { mathRenderer: "svg-text" });
+\end{tikzpicture}`;
+  const native = tikzToSvg(source, { mathRenderer: "svg-text" });
+  assert.deepEqual(native.diagnostics, []);
+  const [check, letter, sub] = assertNativeText(native.svg, "\u02c7Si").glyphs;
+  // pdfTeX: fixtures/native-math-accent-metrics.tex, check-sub.
+  expectClose(check.x - letter.x, 1.68752, 0.001);
+  expectClose(check.y - letter.y, -2.52777, 0.001);
+  expectClose(sub.y - letter.y, 1.49998, 0.001);
+  assert.equal(sub.size, 7);
 
+  const result = tikzToSvg(source.replace("\\node", "\\node[font=\\sansmath]"), { mathRenderer: "svg-text" });
   assert.deepEqual(result.diagnostics, []);
   assert.doesNotMatch(result.svg, /checkS/);
   assert.match(result.svg, /Š/);

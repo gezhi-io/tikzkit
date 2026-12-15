@@ -515,16 +515,23 @@ function singleAccentCharacter(node, ctx) {
     ? build(node, ctx) : null;
 }
 
+// fontmath.ltx's fixed mathalpha accents use spacing glyphs from OT1,
+// not combining characters. Wide accents and \vec use different families.
+const operatorAccents = {
+  "\\grave": "\u02cb", "\\acute": "\u00b4", "\\check": "\u02c7",
+  "\\breve": "\u02d8", "\\bar": "\u00af", "\\mathring": "\u02da",
+  "\\hat": "\u02c6", "\\dot": "\u02d9", "\\tilde": "\u02dc", "\\ddot": "\u00a8"
+};
+
 function accent(node, ctx, attachedScripts = null) {
-  // fontmath.ltx: ordinary hat is operators slot 5E. Wide/other accents
-  // have different families or size chains and must keep their fallback.
-  if (node.label !== "\\hat" || node.isStretchy || ctx.roman === false) return unsupported();
+  const glyphText = operatorAccents[node.label];
   // TeX section 1165 lets a mathalpha accent use the current family:
   // \mathbf{\hat{x}} selects CMBX, unlike \hat{\mathbf{x}}. An outer
-  // \mathnormal selects CMMI slot 5E, not the ordinary hat supported here.
+  // \mathnormal selects the same slot in CMMI, not an OT1 accent.
+  if (!glyphText || node.isStretchy || ctx.roman === false) return unsupported();
   const role = ctx.bold || ctx.roman === "bold" ? "CMBX" : "CMR";
   const font = nativeMathFont(role, fontSize(ctx));
-  const mark = glyph("\u02c6", { ...ctx, textFace: role }, false);
+  const mark = glyph(glyphText, { ...ctx, textFace: role }, false);
   const cramped = { ...ctx, cramped: true };
   const nucleus = build(node.base, cramped);
   const character = singleAccentCharacter(node.base, cramped);
@@ -570,7 +577,7 @@ function scripts(node, ctx, shapedBase) {
   // TeX section 1186 removes braces around a lone accent noad before
   // attaching scripts; KaTeX retains an ordgroup in that spelling.
   while (accentee?.type === "ordgroup" && accentee.body.length === 1) accentee = accentee.body[0];
-  if (accentee?.type === "accent" && accentee.label === "\\hat" && singleAccentCharacter(accentee.base, ctx)) {
+  if (accentee?.type === "accent" && singleAccentCharacter(accentee.base, ctx)) {
     return accent(accentee, ctx, node);
   }
   const base = shapedBase ?? (node.base ? build(node.base, ctx) : empty());

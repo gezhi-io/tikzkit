@@ -11,14 +11,15 @@ test("every visible CMR10 mapping has a closed outline, including all five TeX l
   // plus soft hyphen, Ohm sign, and increment as aliases.
   const visible = new Set([...Object.keys(nativeMathFont("CMR", 10).glyphs),
     ...Array.from({ length: 94 }, (_, i) => String.fromCharCode(33 + i)), "\u00ad", "\u2126", "\u2206"]);
-  assert.equal(visible.size, 141);
+  assert.equal(visible.size, 142);
   const paths = [...visible].map(char => {
     const d = cmRoman10GlyphPath(char);
     assert.match(d, /^M[MLHVCZ0-9 .-]+Z$/, char);
     assert.equal(d.match(/M/g).length, d.match(/Z/g).length, char);
     return d;
   });
-  assert.equal(new Set(paths).size, 126);
+  assert.equal(new Set(paths).size, 127);
+  assert.notEqual(cmRoman10GlyphPath("\u02cb"), cmRoman10GlyphPath("\u2018"));
   assert.equal(new Set([..."\ufb00\ufb01\ufb02\ufb03\ufb04"].map(cmRoman10GlyphPath)).size, 5);
 });
 

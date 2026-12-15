@@ -183,7 +183,7 @@
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmr5.pfb",
     "sourceSha256": "84d38aac226b5274baca7a292e2039f5284a35d8a2ae31074a475fad87da310b",
-    "sha256": "7e2b0240bb63dbd97870c01062829134ceae49e0495840714a224ce3585b1aca",
+    "sha256": "a3a473bbba0225ebcf54aa411aa737a8c96c79ca9d48008d120a34da08b3bc6b",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -194,7 +194,7 @@
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmr6.pfb",
     "sourceSha256": "9fe20cb9ef24a0f4c74d38a65d4eee5cff3165f3b8600407ceba396aeb2b7617",
-    "sha256": "eec1001e5b4eb0591f0452270f553289304b5726a2635dcd3f38582e9974fe81",
+    "sha256": "55156b204f741f124979d2fdc7152205821c9ab95dc416b1c9d373396654663f",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -205,7 +205,7 @@
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmr7.pfb",
     "sourceSha256": "b37e8671820b0753c6e233eaa3230c6ab9cff04e6c4baee312d60ae261e5aba1",
-    "sha256": "9edf80baec71ea26b9536f49376f18b73b2a689a615654a84f0eca11773a722b",
+    "sha256": "83ef891f4feb907efaa28f41e7d07f7c098880bd1d3aa4b9f25aeb77b3f33d11",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -216,7 +216,7 @@
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmr8.pfb",
     "sourceSha256": "8150cbfac5cfe53040327df171c3059f10730b32cabf2504b01713d639a11feb",
-    "sha256": "cbfb41eb806ad4181cf21ca658cbb815bd5023b75699bc035328a47c74374a70",
+    "sha256": "e4b4f2a6da02d2b706c50f18fccc99d30fdc147f7e595ccbf3d4804a4d547cf3",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -227,7 +227,7 @@
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmr9.pfb",
     "sourceSha256": "ba5207eea69eaa9b598de2bd3d9aef27c4ff9831524400f70ff6a0dd3e36059b",
-    "sha256": "86eb84aec73c82b1f944297d31e8695321e75e80c13e35fa9ab48ad62400ab7e",
+    "sha256": "b06a368a4704c70b8692fec969b1f792e94aafd47110e40fb03dda34bffe7528",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -238,7 +238,7 @@
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmr10.pfb",
     "sourceSha256": "fdcede8794018df5f2b58f0905fb20a2b418ed8f67b73ee12445855dfbe5b1be",
-    "sha256": "b9c733c01b69bfe69af8cf66470d553bb2f11cc92d69292a489f8f805488952c",
+    "sha256": "e528445785133874c651b91995e858166b19766a38e36eac91f2270e523708ec",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -249,7 +249,7 @@
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmr12.pfb",
     "sourceSha256": "9b58bfa828b9553b7c8331cf26c45443b836f8aab62e820b40a5b65c8531dd42",
-    "sha256": "52be4e90445a536dd9d2b182029b0bee2d59bccd469389a2f7f278b8b709c9a7",
+    "sha256": "146b74020188d9756a4306b8cc0fcde25a07bbfc143ba263252341d04abaec3c",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -260,7 +260,7 @@
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmr17.pfb",
     "sourceSha256": "465827b4702e12f7deea159c8084753ffc27998963de516e490bd7bd5bed41dd",
-    "sha256": "02eb174edfe665d061aa89270122ba531e8ed22f94681f5259edbb8810e06f9e",
+    "sha256": "7ddadeeb9137668353521b17209a49f6a01c89b55e4eafc0b9a02dc937084e83",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -271,7 +271,7 @@
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmbx5.pfb",
     "sourceSha256": "4e99bb2f3ebe368073de2685562f5adf7f43358de406f0d2b4b601ef5f7a566c",
-    "sha256": "b57b0ac887f7aa8462efeefa7d67afed89fafef42a516ea747d0dde5588d5d12",
+    "sha256": "d892e7bca101662b51cb81fbedfb96a40f2f9b4e655684685b658c197f141e79",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -282,7 +282,7 @@
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmbx6.pfb",
     "sourceSha256": "1ceb3ea37367394e911a94e4d4b7d5ab3dcefcf19c0c607568951c57385ee394",
-    "sha256": "09d8afdef10b55429b3a05388532b8724623e1e16af69970e1b3ae3cd10d004b",
+    "sha256": "378246be90006c61588c8026cc2973f0345b65f5d9624a644e55f8131c486385",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -293,7 +293,7 @@
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmbx7.pfb",
     "sourceSha256": "5e6cd2a9ac9933dd764c41fcfc5097bf1cb3bf1f697438eb4c344b9510630974",
-    "sha256": "8e1ec2175d7b3c03df10b98f30e685ffa351a52082c4650ea0cbeb9eda346369",
+    "sha256": "3c21d1789ab665370ae961457eb50fab773654b799e9955ebfde3e438412ba6d",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -304,7 +304,7 @@
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmbx8.pfb",
     "sourceSha256": "fe99cd3dcadd182a24b86e593e56d2e900c992311218c43779f858ed6e1c3b31",
-    "sha256": "c00e2e21240c3075abd2c4b1c0da7843d73e9f06eeac24e674262bfd6f52a6a3",
+    "sha256": "29ecde5da33e99f4a94670f27b6a87fee64ee3f6f16557414bd9e9234e396fea",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -315,7 +315,7 @@
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmbx9.pfb",
     "sourceSha256": "2636ee910f5f5e18a4aa40eee33d1097d91b2d9ac296e8b817b07c8ea2f0e99b",
-    "sha256": "c0790fe6474b87f8a93310284cc9a3849f7cb952dd8ee250aca4d79a73c8347c",
+    "sha256": "859b9e5386f0ba92594495ee468dbe1c8eeeb8dbf934b0f0c4cd00cea819cee2",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -326,7 +326,7 @@
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmbx10.pfb",
     "sourceSha256": "ca41102968b817bf6e8b22fd6de205ca23bf5088218511cce0c8129e1577cb70",
-    "sha256": "7a155da5080aff88570f87cfa515bf2c5fa777b287315c768dc4d4827efe6a21",
+    "sha256": "05fb0997ae50479146e37c8f97c67108e5024e1fc469087d8fdb000472188daf",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -337,7 +337,7 @@
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmbx12.pfb",
     "sourceSha256": "c838238f31d86a9f198873dfaf501601a4fc966845b9c59e7dc251c4e85d1f1f",
-    "sha256": "7d3f1368e60cf188aa99d2f67b2cecf0ccfe64376b4913e54810f2180f9c4b1e",
+    "sha256": "ef52470ba0580d6997ea3084913b67f632faedb5426d7d17fdecec3efc72d334",
     "license": "OFL-AMSFonts.txt"
   },
   {

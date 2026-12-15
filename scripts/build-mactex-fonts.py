@@ -193,7 +193,12 @@ with tempfile.TemporaryDirectory() as temporary:
         converted = Path(temporary) / "font.otf"
         optical.convert_type1_to_otf(source, converted, family, style_name=style,
                                     weight_name=style, weight_class=700 if style == "Bold" else 400)
-        emit(TTFont(converted), source, family, style, "OFL-AMSFonts.txt")
+        font = TTFont(converted)
+        if basename.startswith(("cmr", "cmbx")):
+            mapping = font.getBestCmap().copy()
+            mapping.update({ord(char): name for char, (_, name) in cm_math.OT1_MATH_ALIASES.items()})
+            apply_cmap(font, mapping)
+        emit(font, source, family, style, "OFL-AMSFonts.txt")
 
     cm_math.build(TEX, ROOT, Path(temporary), optical, emit, digest)
 

@@ -10,6 +10,7 @@ These focused corrections do not certify a whole package.
 The [PGFPlots colorbar comparison](qa/2026-12-15-pgfplots-colorbar.md) covers parent anchors, shifts and 3D title clearance.
 The [3D tick comparison](qa/2026-12-15-3d-tick-clearance.md) checks extra labels, title clearance and logarithmic grids in nine PGFPlots fixtures.
 The [multiline label comparison](qa/2026-12-15-multiline-node-math.md) checks forced breaks, optical fractions and upright units against MacTeX.
+The [ellipse split comparison](qa/2026-12-15-ellipse-split.md) checks fixed math accents, text widths and multipart anchors in Chrome.
 The [legacy positioning comparison](qa/2026-12-15-legacy-positioning.md) checks cumulative node shifts and the KIT dependency graph.
 The [standalone legend comparison](qa/2026-12-15-standalone-legend.md) checks sample geometry, T1 baselines and the KIT legend against both native renderers.
 
