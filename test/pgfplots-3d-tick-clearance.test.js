@@ -70,24 +70,28 @@ test("compact decimal z axes use the same log stride for labels, ticks and grids
 test("log tick seeds use PGF's stored limits before rounding negative powers", () => {
   // Measured at pgfplots@curtickpos. An explicit base 10 uses a different
   // register from the default natural log even though both print 10^n.
-  for (const [base, first, last, count, expected] of [
-    [null, -3, 3, 3, [-3, 0, 3]],
-    [null, -6, -2, 3, [-5, -3]],
-    [null, -4, 0, 3, [-4, -2, 0]],
-    [10, -4, 0, 3, [-3, -1]],
-    [2, -1, 3, 3, [-1, 1, 3]],
-    [2, -2, 6, 4, [-2, 0, 2, 4, 6]],
-    [null, -.8, .8, 6, [-.5, 0, .5]]
+  for (const [base, zMin, zMax, count, expected] of [
+    [null, 1e-3, 1e3, 3, [-3, 0, 3]],
+    [null, 1e-6, 1e-2, 3, [-5, -3]],
+    // V8 versions return either adjacent double for 10 ** -4. MacTeX's
+    // pgfmathlog@float stores -9.21034 and -9.21033 respectively.
+    [null, 9.999999999999999e-5, 1, 3, [-4, -2, 0]],
+    [null, 1e-4, 1, 3, [-3, -1]],
+    [10, 9.999999999999999e-5, 1, 3, [-3, -1]],
+    [10, 1e-4, 1, 3, [-3, -1]],
+    [2, .5, 8, 3, [-1, 1, 3]],
+    [2, .25, 64, 4, [-2, 0, 2, 4, 6]],
+    [null, 10 ** -.8, 10 ** .8, 6, [-.5, 0, .5]]
   ]) {
     const radix = base ?? 10;
-    const ranges = { xMin: 0, xMax: 1, yMin: 0, yMax: 1, zMin: radix ** first, zMax: radix ** last };
+    const ranges = { xMin: 0, xMax: 1, yMin: 0, yMax: 1, zMin, zMax };
     const options = { width: "10cm", height: "8cm", view: "{45}{30}", "pgfplots 3d surface": true,
       "pgfplots compat": "1.18", xtick: "\\empty", ytick: "\\empty", zmode: "log",
       "max space between ticks": 200, "try min ticks": 8, "try min ticks log": count };
     if (base) options["log basis z"] = base;
     const ticks = renderAxis3DTicks(options, ranges, createAxisGeometry(options, ranges));
     const labels = ticks.filter(s => s.includes("axis tick label")).map(s => s.split("$")[1]);
-    assert.deepEqual(labels, expected.map(e => radix + "^{" + e + "}"), JSON.stringify({ base, first, last, count }));
+    assert.deepEqual(labels, expected.map(e => radix + "^{" + e + "}"), JSON.stringify({ base, zMin, zMax, count }));
   }
 });
 
