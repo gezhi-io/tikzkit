@@ -1458,15 +1458,21 @@ test("keeps square root symbols readable in SVG math text fallback", () => {
   assert.doesNotMatch(svg, /sqrtb\/A/);
 });
 
-test("keeps nested vector expressions inside square root math fallback", () => {
-  const svg = renderSvg(
+test("keeps vector exponents inside native radicals and their SVG fallback", () => {
+  const render = font => renderSvg(
     {
-      items: [{ type: "textNode", x: 0, y: 0, text: String.raw`$-\sqrt{\vec{p}^2}$`, style: { fill: "black" } }],
+      items: [{ type: "textNode", font, x: 0, y: 0, text: String.raw`$-\sqrt{\vec{p}^2}$`, style: { fill: "black" } }],
       coordinates: {}
     },
     { mathRenderer: "svg-text" }
   );
 
+  const radical = assertNativeText(render(), "\ue07ep2");
+  assert.equal(radical.rules, 1);
+  assert.ok(radical.glyphs.some(g => g.text === "2" && g.size === 7 && g.y < 0));
+
+  // An unsupported optical size keeps the original serif text fallback.
+  const svg = render({ sizePt: 11 });
   assert.match(svg, /√\(p⃗\^2\)/);
   assert.doesNotMatch(svg, /sqrt|\\vec/);
 });
@@ -2698,22 +2704,29 @@ test("renders mixed math identifiers with alphabetic subscripts as SVG tspans", 
   assert.doesNotMatch(svg, /I_n|Q_n/);
 });
 
-test("renders grouped alphabetic math subscripts inside longer SVG fallback formulas", () => {
-  const svg = renderSvg(
+test("renders grouped alphabetic subscripts next to vectors in native and fallback math", () => {
+  const render = font => renderSvg(
     {
       items: [
-        { type: "textNode", x: 0, y: 0, text: String.raw`$G_{AB}(\vec{a})$`, style: { fill: "black" } },
-        { type: "textNode", x: 2, y: 0, text: String.raw`$G_{BA}(\vec{b})$`, style: { fill: "black" } },
-        { type: "textNode", x: 4, y: 0, text: String.raw`$r_t, s_{t+1}$`, style: { fill: "black" } }
+        { type: "textNode", font, x: 0, y: 0, text: String.raw`$G_{AB}(\vec{a})$`, style: { fill: "black" } },
+        { type: "textNode", font, x: 2, y: 0, text: String.raw`$G_{BA}(\vec{b})$`, style: { fill: "black" } },
+        { type: "textNode", font, x: 4, y: 0, text: String.raw`$r_t, s_{t+1}$`, style: { fill: "black" } }
       ],
       coordinates: {}
     },
     { mathRenderer: "svg-text" }
   );
 
+  const native = render();
+  for (const text of ["GAB(\ue07ea)", "GBA(\ue07eb)"]) {
+    const { glyphs } = assertNativeText(native, text);
+    assert.ok(glyphs.slice(1, 3).every(g => g.size === 7 && g.y > 0));
+  }
+  assertNativeText(native, "rt,st+1");
+
+  const svg = render({ mathVersion: "sans" });
   assert.match(svg, /<tspan>G<\/tspan><tspan[^>]+baseline-shift="sub">AB<\/tspan>\(a⃗\)/);
   assert.match(svg, /<tspan>G<\/tspan><tspan[^>]+baseline-shift="sub">BA<\/tspan>\(b⃗\)/);
-  assertNativeText(svg, "rt,st+1");
   assert.doesNotMatch(svg, /G_AB|G_BA|s_t\+1/);
 });
 
@@ -2887,15 +2900,19 @@ test("renders leading inline math scripts below the native text baseline", () =>
   assert.doesNotMatch(svg, />LSTM→</);
 });
 
-test("preserves vector accents in SVG math text fallback", () => {
-  const svg = renderSvg(
+test("preserves vector accents in native and fallback SVG math", () => {
+  const render = font => renderSvg(
     {
-      items: [{ type: "textNode", x: 0, y: 0, text: String.raw`$G(\vec{z}) + \vec{x}_{fake}$`, style: { fill: "black" } }],
+      items: [{ type: "textNode", font, x: 0, y: 0, text: String.raw`$G(\vec{z}) + \vec{x}_{fake}$`, style: { fill: "black" } }],
       coordinates: {}
     },
     { mathRenderer: "svg-text" }
   );
 
+  const { glyphs } = assertNativeText(render(), "G(\ue07ez)+\ue07exfake");
+  assert.ok(glyphs.slice(-4).every(g => g.family === "TikZKitCMMI7" && g.y > 0));
+
+  const svg = render({ mathVersion: "sans" });
   assert.match(svg, />G\(z⃗\) /);
   assert.match(svg, />\+<\/tspan>/);
   assert.match(svg, /<tspan>x⃗<\/tspan><tspan[^>]+baseline-shift="sub">fake<\/tspan>/);
@@ -2903,14 +2920,19 @@ test("preserves vector accents in SVG math text fallback", () => {
 });
 
 test("binds an unbraced vector accent to the following math atom before its subscript", () => {
-  const svg = renderSvg(
+  const render = font => renderSvg(
     {
-      items: [{ type: "textNode", x: 0, y: 0, text: String.raw`$\vec e_1$`, style: { fill: "black" } }],
+      items: [{ type: "textNode", font, x: 0, y: 0, text: String.raw`$\vec e_1$`, style: { fill: "black" } }],
       coordinates: {}
     },
     { mathRenderer: "svg-text" }
   );
 
+  const [arrow, e, sub] = assertNativeText(render(), "\ue07ee1").glyphs;
+  assert.ok(arrow.x < e.x && sub.x > e.x && sub.y > e.y);
+  assert.equal(sub.family, "TikZKitCMR7");
+
+  const svg = render({ mathVersion: "sans" });
   assert.match(svg, /<tspan>e⃗<\/tspan><tspan[^>]+baseline-shift="sub">1<\/tspan>/);
   assert.doesNotMatch(svg, />vec\s|\\vec/);
 });
@@ -2951,15 +2973,20 @@ test("preserves nested wide-tilde vector accents in SVG math text fallback", () 
   assert.doesNotMatch(svg, /vecwidetilde|widetilde|\\vec|\\widetilde/);
 });
 
-test("renders vector atoms with command-valued subscripts as SVG tspans", () => {
-  const svg = renderSvg(
+test("renders vector atoms with command-valued subscripts in native and fallback math", () => {
+  const render = font => renderSvg(
     {
-      items: [{ type: "textNode", x: 0, y: 0, text: String.raw`$\vec{o}_\clubsuit$`, style: { fill: "black" } }],
+      items: [{ type: "textNode", font, x: 0, y: 0, text: String.raw`$\vec{o}_\clubsuit$`, style: { fill: "black" } }],
       coordinates: {}
     },
     { mathRenderer: "svg-text" }
   );
 
+  const [, o, club] = assertNativeText(render(), "\ue07eo\u2663").glyphs;
+  assert.equal(club.family, "TikZKitCMSY7");
+  assert.ok(club.x > o.x && club.y > o.y);
+
+  const svg = render({ mathVersion: "sans" });
   assert.match(svg, /<tspan>o⃗<\/tspan><tspan[^>]+baseline-shift="sub">♣<\/tspan>/);
   assert.doesNotMatch(svg, /o⃗_♣|clubsuit|\\vec/);
 });
@@ -3349,11 +3376,11 @@ test("reflows a minipage inline-math paragraph with a conservative TeX-style hyp
   assert.equal(unhyphenated[0], "When α = γ, keep the");
 });
 
-test("preserves grouped vector macros in mixed KaTeX rich text", () => {
-  const svg = renderSvg({
+test("preserves grouped vector macros in mixed native and KaTeX rich text", () => {
+  const render = font => renderSvg({
     items: [
       {
-        type: "textNode",
+        type: "textNode", font,
         x: 0,
         y: 0,
         text: String.raw`Training data, $\vec{s}$`,
@@ -3363,6 +3390,10 @@ test("preserves grouped vector macros in mixed KaTeX rich text", () => {
     coordinates: {}
   });
 
+  const group = assertNativePlainText(render(), "Training data, \ue07es");
+  assert.equal(group.glyphs.at(-2).family, "TikZKitCMMI10");
+
+  const svg = render({ mathVersion: "sans" });
   assert.match(svg, /class="tikzkit-math-root"/);
   assert.doesNotMatch(svg, /class="[^"]*\bkatex\b/);
   assert.doesNotMatch(svg, /katex-error|\\vecs|\\vec\{/);

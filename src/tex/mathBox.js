@@ -55,6 +55,9 @@ export function layoutNativeMath(tex, options = {}) {
       // KaTeX's operatorname AST merges the default and explicit nolimits.
       // A private mathop wrapper retains the parser's explicit-modifier flag.
       macros: { ...relativeMathParseOptions.macros,
+        // KaTeX defaults to AMS contextual dots. Base LaTeX instead aliases
+        // \dots to \ldots and does not insert a thin space after \cdots.
+        ...(options.mathExtension === "ams" ? {} : { "\\dots": "\\ldots", "\\cdots": "\\@cdots" }),
         "\\operatornamewithlimits": "\\mathop{\\operatorname@{#1}}" } });
     result = list(ast, { base, style: options.displayMode ? 0 : 1, cramped: false,
       bold: options.mathVersion === "bold", baselineSkip: options.baselineSkipPt ?? nativeBaselineSkip(base),
@@ -264,6 +267,13 @@ function build(node, ctx) {
     case "mathord": return glyph(node.text, ctx, true);
     case "textord": return glyph(node.text, ctx, false);
     case "atom": {
+      if (["\\ldots", "\\@cdots", "\u2026", "\u22ef"].includes(node.text)) {
+        // fontmath.ltx: one inner noad containing three mathpunct noads.
+        // Let the math list supply the two thin skips (none in scripts).
+        const low = node.text === "\\ldots" || node.text === "\u2026";
+        const point = { type: "atom", family: "punct", text: low ? "\\ldotp" : "\\cdotp" };
+        return { ...list([point, point, point], ctx), atom: "inner" };
+      }
       if (node.text !== "\\ddots") return glyph(node.text, ctx, false, node.family);
       // fontmath.ltx: three raised text periods separated by math kerns;
       // the first vbox also contains a 7pt kern above its period.
@@ -523,21 +533,32 @@ const operatorAccents = {
   "\\hat": "\u02c6", "\\dot": "\u02d9", "\\tilde": "\u02dc", "\\ddot": "\u00a8"
 };
 
-function accent(node, ctx, attachedScripts = null) {
+function fixedAccentMark(node, ctx) {
+  if (node.isStretchy) return unsupported();
+  // fontmath.ltx: \vec is mathord in letters (OML slot 7E). Only the
+  // math version changes its face; \mathbf affects the nucleus instead.
+  if (node.label === "\\vec")
+    return glyph("\ue07e", { ...ctx, textFace: ctx.bold ? "CMMIB" : "CMMI" }, false);
   const glyphText = operatorAccents[node.label];
   // TeX section 1165 lets a mathalpha accent use the current family:
   // \mathbf{\hat{x}} selects CMBX, unlike \hat{\mathbf{x}}. An outer
   // \mathnormal selects the same slot in CMMI, not an OT1 accent.
-  if (!glyphText || node.isStretchy || ctx.roman === false) return unsupported();
+  if (!glyphText || ctx.roman === false) return unsupported();
   const role = ctx.bold || ctx.roman === "bold" ? "CMBX" : "CMR";
-  const font = nativeMathFont(role, fontSize(ctx));
-  const mark = glyph(glyphText, { ...ctx, textFace: role }, false);
+  return glyph(glyphText, { ...ctx, textFace: role }, false);
+}
+
+function accent(node, ctx, attachedScripts = null) {
+  const mark = fixedAccentMark(node, ctx);
+  // TeX section 709: char_box includes the italic correction, unlike
+  // the raw advance of a glyph fetched from an explicit text face.
+  const markWidth = mark.width + mark.italic;
   const cramped = { ...ctx, cramped: true };
   const nucleus = build(node.base, cramped);
   const character = singleAccentCharacter(node.base, cramped);
   const skew = character ? (character.font.skewKern?.[character.glyph] || 0) * fontSize(ctx) : 0;
   let body = nucleus;
-  let delta = Math.min(nucleus.height, font.parameters.XHEIGHT * fontSize(ctx));
+  let delta = Math.min(nucleus.height, mark.font.parameters.XHEIGHT * fontSize(ctx));
   // TeX sections 738-742: scripts on a character accentee move inside the
   // nucleus box, but the accent stays centered on its original clean width.
   if (attachedScripts && character) {
@@ -545,7 +566,7 @@ function accent(node, ctx, attachedScripts = null) {
     delta += body.height - nucleus.height;
   }
   const box = empty();
-  append(box, mark, skew + (nucleus.width - mark.width) / 2, delta - body.height - mark.depth);
+  append(box, mark, skew + (nucleus.width - markWidth) / 2, delta - body.height - mark.depth);
   append(box, body, 0);
   box.width = body.width;
   box.character = false;

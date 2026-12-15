@@ -113,6 +113,7 @@ test("accent family follows TeX mathalpha selection, not the nucleus font alone"
 
 test("other accents never silently use the ordinary hat glyph", () => {
   assert.equal(layoutNativeMath("\\bar{x}").items[0].text, "\u00af");
-  for (const source of ["\\widehat{x}", "\\widetilde{x}", "\\vec{x}", "\\hat{\\widehat{x}}", "\\widehat{x}_1"])
+  assert.equal(layoutNativeMath("\\vec{x}").items[0].text, "\ue07e");
+  for (const source of ["\\widehat{x}", "\\widetilde{x}", "\\overrightarrow{x}", "\\hat{\\widehat{x}}", "\\widehat{x}_1"])
     assert.equal(layoutNativeMath(source, { preferNativeMath: true }), null, source);
 });

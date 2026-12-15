@@ -1,0 +1,15 @@
+\documentclass[border=4pt]{standalone}
+\usepackage{tikz}
+\usetikzlibrary{positioning}
+\begin{document}
+\begin{tikzpicture}
+  \node (X1) {$\vec{e}_{1}$};
+  \node[rectangle,right=0.5em of X1] (x_dots_1) {$\dots$};
+  \node[right=0.5em of x_dots_1] (Xj) {$\vec{e}_{j}$};
+  \node[rectangle,right=1em of Xj] (x_dots_2) {$\dots$};
+  \node[right=1em of x_dots_2] (Xn) {$\vec{e}_{n}$};
+  \node[anchor=west] at (-.25,-.85) {$\vec F_1 \quad m\vec g \quad \vec b_{\vec a} \quad \vec{AB}$};
+  \node[anchor=west,font=\boldmath] at (-.25,-1.7) {$\vec F_1 \quad m\vec g \quad \vec b_{\vec a} \quad \vec{AB}$};
+  \node[anchor=west] at (-.25,-2.55) {$\mathbf{\vec x} \cdots \mathnormal{\vec x} \quad \scriptstyle\vec e_1 \quad \scriptscriptstyle\vec x$};
+\end{tikzpicture}
+\end{document}

@@ -360,7 +360,7 @@ export const fontManifest = [
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmmi5.pfb",
     "sourceSha256": "35048e58e53f4aa53025069c1d0de33a16d8d4c111bfa329669e6456ec0a967b",
-    "sha256": "3423c14da005a2da891698216955c2cc5d3f608445d27ed0a6e14031b2f33139",
+    "sha256": "49fa5836411aca8ae6d48d4e4b74c64e6f8dc8a62fa402d8ec94185bd4dc2660",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -382,7 +382,7 @@ export const fontManifest = [
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cmextra/cmmib5.pfb",
     "sourceSha256": "8e6ae2dc30a733de40ae65fc83466226027a67419c00f8287d78c9e470b56e1c",
-    "sha256": "6529dd8355b6471bfc4bba84ea7c2598344bfd0c66b88f8fa0c79d69618ab22d",
+    "sha256": "576f1c4a9f37d4fa33e94baf2f53b8df7fd22e564fd10c2c745ba7a2827b491d",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -415,7 +415,7 @@ export const fontManifest = [
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmmi6.pfb",
     "sourceSha256": "c31dbaffb861162eadf3a7210bdf271b0dda577841aed4c0572069b0d52662b6",
-    "sha256": "0600ca9533f1f08ec049aa51adbbaff928840898ce40b7d6b03db7c9893eeb98",
+    "sha256": "77f8da6c5c26399e8ed9939cfe419dabfca7241b6b5cbef1bb8382fed1aee8c1",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -437,7 +437,7 @@ export const fontManifest = [
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cmextra/cmmib6.pfb",
     "sourceSha256": "73a26cbc9db541823dee42dac89446b6d3b7e95f6f5cd20dda121b5e3dcc94f4",
-    "sha256": "dc793db04323ad3cc37dddb4e1d133268a3710ff08fbd22607ee28d1b4914cd3",
+    "sha256": "6ae9852ec04261bdc7bc0a615d949cfc7e6022af2918ec67926c0e532be15421",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -459,7 +459,7 @@ export const fontManifest = [
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmmi7.pfb",
     "sourceSha256": "5b293a581ddb937b02559c3ce1a60184cc434295533204a2cd3864a6ad8a1f53",
-    "sha256": "f98e2ad964f1eb0060483aa0879f96f955ac1d9a3073f8db7ac36b5c0b9b2467",
+    "sha256": "30f8ae09a563c1665f7ed7d21b9bebbb48b728781fc2f4a13daed019f804235b",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -481,7 +481,7 @@ export const fontManifest = [
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cmextra/cmmib7.pfb",
     "sourceSha256": "a549852af2f5fc02fdd64b0b40ddec91936f61630f130e0e7be8ebc809463cc8",
-    "sha256": "64464fe79c7f53ad1ae13caa8182e4903f13bd412055ce4fbd78f4d25b401ed8",
+    "sha256": "59d5f2e7a27bb4a1e9c3d536941b87dc45442f1b01bf6a388abd8653d58e6cf5",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -514,7 +514,7 @@ export const fontManifest = [
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmmi8.pfb",
     "sourceSha256": "f396f52d9ed3498c15aa7e694baef74c0a11119624fcd6db66dad4ac76972cb0",
-    "sha256": "0e200d56d1cb78a57ad4d0ed80edf520d22e8d0d50fe723fb86e19ab00d5f6cc",
+    "sha256": "7b7a0c346f69b4f5010b1b497765bbff79e947a916ac7af75f50286996a4690b",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -536,7 +536,7 @@ export const fontManifest = [
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cmextra/cmmib8.pfb",
     "sourceSha256": "46125aef54fc4ff14c8a8e1a9d3a5bb2a50bad681fb483e3ca314fbf39e5eb38",
-    "sha256": "91af2501a3c308b7f8e831ddbe6aff138ed55030a7625fc4e26335213829de9a",
+    "sha256": "32b851eb3dc205a05563de60a2f375b01584e529169d410725f2f1713ede1fa1",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -580,7 +580,7 @@ export const fontManifest = [
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmmi9.pfb",
     "sourceSha256": "c7d9ebe6b8313e0eeee8f9ed4d4e7069c74cfa9d9b64295f0f487e4662281a62",
-    "sha256": "edbb4e23c844e466dc3083351049882514143a8d7df6ea62e681c78f55d31d54",
+    "sha256": "72678edd3494ecf99c54e0ffbd212febff28514b4b600a594deecb7c090c68b0",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -602,7 +602,7 @@ export const fontManifest = [
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cmextra/cmmib9.pfb",
     "sourceSha256": "8a8113f5c8d05a96a398001fbf616fbc62fffc42dc53dfc97a286a64fb0078d7",
-    "sha256": "bdd2a951049703bfd86cc5c11b8bdb8cf6324d70fea27f48871c743972c11b39",
+    "sha256": "fb234822dede7182542cef73f40defbb42ee5156def6aec04aa27e084ac066f7",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -646,7 +646,7 @@ export const fontManifest = [
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmmi10.pfb",
     "sourceSha256": "e3661061e8aa474d6de5ffa916edceb0e3d8b998862018c147f0357fce00bcd7",
-    "sha256": "ff7a1994027ce3e5c03eab6c2c65488da737321cf0e991b47534ed9da2d51bfd",
+    "sha256": "5d3ad78b6fa88a6a3f174121c3a81e68932307b33bdd8683c713b7369a7f040e",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -668,7 +668,7 @@ export const fontManifest = [
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmmib10.pfb",
     "sourceSha256": "6cecc91b2c53569dc3c8ce12211e2252e80eb5d8709f1f1ddae67cb31c96f6a4",
-    "sha256": "9a04916652a75cf327c5209287fab71836fde96f380b92a05c9bfdfbf357c859",
+    "sha256": "ebaee88e05471f46255af67d44bea5540c7a7c83e9fa0c969e9c10ad9921d946",
     "license": "OFL-AMSFonts.txt"
   },
   {
@@ -734,7 +734,7 @@ export const fontManifest = [
     "format": "woff",
     "source": "fonts/type1/public/amsfonts/cm/cmmi12.pfb",
     "sourceSha256": "80fa6aa5f49d52e1f7e5120d053b32d463cd0392a68588ef17c0d1523fba7786",
-    "sha256": "c6bc8839e1f116d84a100581d7dbb61e2ede5679f7a501c315e3ce657aae2315",
+    "sha256": "81f18070bc670007efb58cec0cdc5dcf24f4c45f9efd26f9b21e32fdcde31e82",
     "license": "OFL-AMSFonts.txt"
   },
   {

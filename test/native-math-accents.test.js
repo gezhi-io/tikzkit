@@ -54,6 +54,88 @@ test("fixed accents retain the original nucleus when attaching scripts and selec
   assert.equal(layoutNativeMath("\\mathnormal{\\dot x}"), null);
 });
 
+test("vector marks use OML char boxes, even inside a roman or bold alphabet", () => {
+  // The native probe reports the shift of the zero-width accent hbox.
+  for (const [tex, options, width, height, depth, shift, role] of [
+    ["\\vec F", {}, 7.81946, 9.67221, 0, 1.474, "CMMI10"],
+    ["\\vec F_1", {}, 10.91669, 9.67221, 1.49998, 1.474, "CMMI10"],
+    ["\\vec{F}_1", {}, 10.91669, 9.67221, 1.49998, 1.474, "CMMI10"],
+    ["\\vec b_{\\vec a}", {}, 9.12930, 9.78334, 1.58667, -1.12326, "CMMI10"],
+    ["\\vec{AB}", {}, 15.58682, 9.67221, 0, 4.52432, "CMMI10"],
+    ["\\scriptstyle\\vec e_1", {}, 7.69695, 5.03110, 1, -0.25935, "CMMI7"],
+    ["\\scriptscriptstyle\\vec x", {}, 3.95836, 3.61221, 0, -0.07205, "CMMI5"],
+    ["\\mathbf{\\vec x}", {}, 6.06941, 7.28334, 0, -0.23439, "CMMI10"],
+    ["\\mathnormal{\\vec x}", {}, 5.71527, 7.14444, 0, -0.13367, "CMMI10"],
+    ["\\vec x", { fontSizePt: 9 }, 5.24304, 6.44, 0, -0.12620, "CMMI9"],
+    ["\\vec x", { mathVersion: "bold" }, 6.59027, 7.24443, 0, -0.03471, "CMMIB10"]
+  ]) {
+    const box = layoutNativeMath(tex, options);
+    assert.ok(box, tex);
+    assert.equal(box.items[0].family, "TikZKit" + role, tex);
+    assert.equal(box.items[0].text, "\ue07e", tex);
+    close(box.items[0].x, shift, tex);
+    close(box.width, width, tex);
+    close(box.height, height, tex);
+    close(box.depth, depth, tex);
+  }
+});
+
+test("vector glyphs and nested scripts share their measured positions with SVG", () => {
+  const { svg, diagnostics } = tikzToSvg(String.raw`\begin{tikzpicture}
+    \node {$\vec F_1$};
+    \node at (1,0) {$m\vec g$};
+    \node at (2,0) {$\vec b_{\vec a}$};
+  \end{tikzpicture}`);
+  assert.deepEqual(diagnostics, []);
+  assert.doesNotMatch(svg, /<foreignObject/);
+  const groups = nativeMathGroups(svg);
+  assert.deepEqual(groups.map(group => group.text), ["\ue07eF1", "m\ue07eg", "\ue07eb\ue07ea"]);
+  const [arrow, F, sub] = groups[0].glyphs;
+  close(arrow.y - F.y, -2.52777, "F accent");
+  close(sub.x - F.x, 6.43056, "F subscript");
+  close(sub.y - F.y, 1.49998, "F subscript");
+  const [, gravity, g] = groups[1].glyphs;
+  close(gravity.x - g.x, -0.42708, "g accent");
+  close(gravity.y, g.y, "g baseline");
+  const [, b, inner, a] = groups[2].glyphs;
+  assert.equal(inner.family, "TikZKitCMMI7");
+  close(inner.x - a.x, -0.41815, "script accent");
+  close(a.y - b.y, 1.58667, "vector subscript");
+});
+
+test("dots between vectors use three punctuation atoms and script-dependent glue", () => {
+  for (const [tex, text, width, height] of [
+    ["\\dots", "...", 11.66661, 1.05554],
+    ["\\ldots", "...", 11.66661, 1.05554],
+    ["\\cdots", "\u00b7\u00b7\u00b7", 11.66661, 4.44444],
+    ["\\scriptstyle\\ldots", "...", 7.125, 0.80556],
+    ["a\\ldots b", "a...b", 24.57741, 6.94444],
+    ["a_1,a_2,\\ldots", "a1,a2,...", 40.09947, 4.30554]
+  ]) {
+    const box = layoutNativeMath(tex);
+    assert.ok(box, tex);
+    assert.equal(box.items.map(item => item.text).join(""), text, tex);
+    close(box.width, width, tex);
+    close(box.height, height, tex);
+  }
+  assert.equal(layoutNativeMath("\\dots+1").items[0].family, "TikZKitCMMI10");
+  assert.equal(layoutNativeMath("\\dots+1", { mathExtension: "ams" }).items[0].family, "TikZKitCMSY10");
+});
+
+test("vector chains place every successive node at its MacTeX center", () => {
+  const source = readFileSync(new URL("fixtures/native-math-vectors.tex", import.meta.url), "utf8");
+  const { svg, diagnostics, ir } = tikzToSvg(source);
+  assert.deepEqual(diagnostics, []);
+  // \pgfpointanchor{<name>}{center} in the original positioning picture.
+  for (const [name, x] of Object.entries({ X1: 0, x_dots_1: 22.47044, Xj: 44.8046, x_dots_2: 72.13876, Xn: 100.08781 })) {
+    close(ir.coordinates[name].x * 72.27 / 2.54, x, name);
+  }
+  const groups = nativeMathGroups(svg);
+  assert.equal(groups.filter(g => g.text === "...").length, 2);
+  assert.ok(groups.some(g => g.glyphs.some(mark => mark.text === "\ue07e" && mark.family === "TikZKitCMMIB10")));
+  assert.doesNotMatch(svg, /<foreignObject/);
+});
+
 test("the fixed accent sheet emits separate MacTeX accents, nuclei and scripts", () => {
   const source = readFileSync(new URL("fixtures/native-math-accents.tex", import.meta.url), "utf8");
   const { svg, diagnostics } = tikzToSvg(source);

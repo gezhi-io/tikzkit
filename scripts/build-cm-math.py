@@ -53,8 +53,12 @@ def first_match_programs(tfm):
 def character_map(encoding, role):
     overrides = {1: "\u0394", 10: "\u03a9"} if role not in ("CMSY", "CMBSY") else {}
     if role in ("CMMI", "CMMIB"):
+        # OML's vector is a spacing glyph with an italic correction. As for
+        # CMEX, expose the TeX slot privately: U+20D7 would combine in SVG.
+        if encoding[0x7e] != "vector":
+            raise ValueError(f"Expected {role} slot 126 to be vector")
         overrides.update({15: "\u03f5", 22: "\u03bc", 30: "\u03d5", 36: "\u03d6",
-                          37: "\u03f1", 39: "\u03c6"})
+                          37: "\u03f1", 39: "\u03c6", 0x7e: "\ue07e"})
     if role in ("CMSY", "CMBSY"):
         # fontmath.ltx assigns prime, negation and Re/Im to these CMSY slots.
         # Adobe's generic glyph-name mapping does not identify the outlines.

@@ -7,7 +7,7 @@
   \noindent #1: \copy0\par
 }
 \tracingoutput=1
-\showboxbreadth=100
+\showboxbreadth=300
 \showboxdepth=100
 \begin{document}
 \accentprobe{dot}{\dot q}
@@ -29,6 +29,24 @@
 \accentprobe{nested}{\bar{\dot q}}
 {\small\accentprobe{small}{\bar i}}
 {\boldmath\accentprobe{bold}{\dot x}}
+\accentprobe{vec-F}{\vec F}
+\accentprobe{vec-F-sub}{\vec F_1}
+\accentprobe{vec-F-grouped}{\vec{F}_1}
+\accentprobe{vec-sub}{\vec b_{\vec a}}
+\accentprobe{vec-group}{\vec{AB}}
+\accentprobe{vec-mg}{m\vec g}
+\accentprobe{vec-script}{\scriptstyle\vec e_1}
+\accentprobe{vec-tiny}{\scriptscriptstyle\vec x}
+\accentprobe{vec-mathbf}{\mathbf{\vec x}}
+\accentprobe{vec-mathnormal}{\mathnormal{\vec x}}
+{\small\accentprobe{vec-small}{\vec x}}
+{\boldmath\accentprobe{vec-bold}{\vec x}}
+\accentprobe{dots}{\dots}
+\accentprobe{dots-low}{\ldots}
+\accentprobe{dots-centered}{\cdots}
+\accentprobe{dots-script}{\scriptstyle\ldots}
+\accentprobe{dots-ord}{a\ldots b}
+\accentprobe{dots-list}{a_1,a_2,\ldots}
 \begin{tikzpicture}
   \node[ellipse split,draw,thick,inner xsep=7pt,inner ysep=4pt,
         minimum width=30mm,minimum height=24mm] (state)

@@ -2502,7 +2502,9 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
       const placementOptions = inlineNodeResolvedOptions(segment.options, env, pathStyle, effectivePathOptions);
       const pos = inlineNodePosition(placementOptions);
       const timing = pos !== null && nodeTimer?.legs ? orthogonalTimerLeg(...nodeTimer.legs, pos) : null;
-      const labelSegment = pos === null ? lastSegment : timing?.leg ?? nodeTimer;
+      // tikz@node@transformations only applies auto and sloped through a
+      // timer. A node after the endpoint is untimed unless it sets pos.
+      const labelSegment = pos === null ? null : timing?.leg ?? nodeTimer;
       const at = pos === null ? current : inlineNodePathPoint({ pos: timing?.pos ?? pos }, labelSegment);
       const point = at || applyCoordinateTransform({ x: 0, y: 0 }, env);
       edgeFigure = addInlinePathNode(segment, text, point, foreground, env, pathStyle, labelSegment, effectivePathOptions, diagnostics);

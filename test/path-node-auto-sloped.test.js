@@ -11,6 +11,36 @@ function signedNormalOffset(point, label, tangent) {
   return tangent.x * (label.y - point.y) - tangent.y * (label.x - point.x);
 }
 
+test("a node after an endpoint needs a timer for sloped and auto placement", () => {
+  const result = tikzToSvg(String.raw`
+\begin{tikzpicture}[auto]
+  \draw (0,0) -- (2,2) node[sloped] {plain} node[sloped,at end] {timed};
+  \draw (0,0) -- node[sloped] {between} (2,2);
+\end{tikzpicture}`);
+  assert.deepEqual(result.diagnostics, []);
+  const plain = textNode(result, "plain");
+  assert.equal(plain.rotation, undefined);
+  assert.deepEqual([plain.x, plain.y], [2, 2]);
+  for (const [text, center] of [["timed", 2], ["between", 1]]) {
+    const node = textNode(result, text);
+    assert.ok(Math.abs(node.rotation - 45) < 1e-6);
+    assert.ok(node.x < center && node.y > center);
+  }
+});
+
+test("vector labels at circle tips keep their horizontal frame", () => {
+  const source = readFileSync(new URL("./fixtures/examples/arrows/legacy-squares-circles-physics.tex", import.meta.url), "utf8");
+  const result = tikzToSvg(source);
+  assert.deepEqual(result.diagnostics, []);
+  for (const [text, x] of [["$\\vec p$", 3.05], ["$\\vec E$", 4.55]]) {
+    const label = textNode(result, text);
+    assert.equal(label.rotation, undefined);
+    assert.equal(label.x, x);
+  }
+  const midpoint = textNode(result, "$\\Delta\\vec r$");
+  assert.ok(Math.abs(midpoint.rotation - Math.atan2(1.95, 2.5) * 180 / Math.PI) < 1e-6);
+});
+
 test("auto and sloped offset a forward line label along its local normal", () => {
   const result = tikzToSvg(String.raw`
 \begin{tikzpicture}[auto]

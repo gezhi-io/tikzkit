@@ -74,6 +74,18 @@ test("packaged OT1 math fonts distinguish the grave accent from the opening quot
   }
 });
 
+test("every optical OML font exposes its vector as a standalone spacing glyph", async () => {
+  const faces = fontManifest.filter(face => /^TikZKitCMMIB?\d+$/.test(face.family));
+  assert.equal(faces.length, 13);
+  for (const face of faces) {
+    const bytes = decodeWoffFont(await readFile(new URL("../web/fonts/" + face.file, import.meta.url)));
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const vector = cmapGlyphIndex(view, 0xe07e);
+    assert.notEqual(vector, 0, face.file);
+    assert.ok(advanceWidth(view, vector) > 0, face.file);
+  }
+});
+
 test("Computer Modern optical fonts map Unicode space to blank TeX spacing instead of suppress", async () => {
   const files = [
     ...[5, 6, 7, 8, 9, 10, 12, 17].map((size) => `TikZKitCMR${size}-Regular.otf`),
