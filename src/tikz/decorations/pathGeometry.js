@@ -1,5 +1,8 @@
 import { cubicPointAt, cubicTangentAt } from "../../engine/geometry.js";
 import { parseDimension, roundPoint } from "../../engine/math.js";
+import { pgfFixedVectorLength } from "../../engine/pgf-fixed-math.js";
+import { PGF_SP } from "../../engine/pgf-fixed-point.js";
+import { SP_PER_CM } from "../../engine/units.js";
 
 export function polylineLength(points) {
   let total = 0;
@@ -166,10 +169,36 @@ export function pointOnPolyline(points, distance) {
   };
 }
 
-export function createPgfDecorationPathWalker(points, currentPathLength) {
+// PGF surveys each input segment in scaled points. Keep that integer
+// measure separate from the drawing coordinates: even a 1sp remainder
+// can run a final state, or put a tick on a different side of a corner.
+export function measureDecorationPath(commands, scannedPoints) {
+  const points = flattenDecorationPath(commands);
   const segments = decorationPathSegments(points);
+  const first = scannedPoints?.get(commands[0]) || points[0];
+  let from = first;
+  let lengthSp = 0;
+  let sample = 1;
+  for (const [i, segment] of segments.entries()) {
+    const command = commands[i + 1];
+    const endpoint = command.type === "closePath" ? first : scannedPoints?.get(command) || segment.to;
+    segment.lengthSp = 0;
+    for (; sample <= segment.endIndex; sample++) {
+      const to = sample === segment.endIndex ? endpoint : points[sample];
+      const dx = Math.round(to.x * SP_PER_CM) - Math.round(from.x * SP_PER_CM);
+      const dy = Math.round(to.y * SP_PER_CM) - Math.round(from.y * SP_PER_CM);
+      segment.lengthSp += Math.round(pgfFixedVectorLength(dx / PGF_SP, dy / PGF_SP) * PGF_SP);
+      from = to;
+    }
+    lengthSp += segment.lengthSp;
+  }
+  return { points, segments, lengthSp };
+}
+
+export function createPgfDecorationPathWalker(points, currentPathLength, segments = decorationPathSegments(points)) {
   let segmentIndex = 0;
   let segmentDistance = 0;
+  let segmentSp = 0;
   let curveTime = 0;
   let currentPoint = points[0] || { x: 0, y: 0 };
   let currentNormal = decorationSegmentNormal(segments[0], 0, { x: 0, y: 1 });
@@ -195,12 +224,15 @@ export function createPgfDecorationPathWalker(points, currentPathLength) {
     currentNormal = decorationSegmentNormal(segment, fraction, currentNormal);
   };
 
-  const advance = (requestedDistance) => {
+  const advance = (requestedDistance, requestedSp) => {
     let distance = Math.max(0, requestedDistance);
-    while (distance > 1e-12 && segmentIndex < segments.length) {
+    let sp = requestedSp;
+    while ((sp == null ? distance > 1e-12 : sp > 0) && segmentIndex < segments.length) {
       const segment = segments[segmentIndex];
       const remaining = Math.max(0, segment.length - segmentDistance);
-      if (distance < remaining - 1e-12) {
+      const remainingSp = sp == null ? 0 : segment.lengthSp - segmentSp;
+      if (sp == null ? distance < remaining - 1e-12 : sp < remainingSp) {
+        if (sp != null) segmentSp += sp;
         segmentDistance += distance;
         if (segment.type === "curve") {
           curveTime = pgfDecorationCurveTimeAfterDistance(
@@ -216,9 +248,11 @@ export function createPgfDecorationPathWalker(points, currentPathLength) {
       }
 
       distance = Math.max(0, distance - remaining);
+      if (sp != null) sp -= remainingSp;
       currentPoint = segment.to;
       segmentIndex += 1;
       segmentDistance = 0;
+      segmentSp = 0;
       curveTime = 0;
       const next = segments[segmentIndex];
       if (next) {
@@ -232,6 +266,14 @@ export function createPgfDecorationPathWalker(points, currentPathLength) {
 
   return {
     advance,
+    onCurve: () => segments[segmentIndex]?.type === "curve",
+    finalFrame() {
+      // When the last input object is exhausted, PGF resets segment time
+      // and distance to zero before running the decoration's final code.
+      if (segmentIndex < segments.length || !segments.length) return this.frame();
+      const last = segments.at(-1);
+      return { ...last.from, normal: decorationSegmentNormal(last, 0, currentNormal) };
+    },
     inputSegmentRemainingDistance: () => {
       const segment = segments[segmentIndex];
       return segment ? Math.max(0, segment.length - segmentDistance) : 0;
@@ -248,27 +290,16 @@ function decorationPathSegments(points) {
   const segments = [];
   let index = 1;
   while (index < points.length) {
-    const current = points[index];
-    if (!current.decorationCurve) {
-      const from = points[index - 1];
-      const length = Math.hypot(current.x - from.x, current.y - from.y);
-      segments.push({ type: "line", from, to: current, length });
-      index += 1;
-      continue;
-    }
-
-    const curve = current.decorationCurve;
     const from = points[index - 1];
+    const curve = points[index].decorationCurve;
     let length = 0;
-    let endIndex = index;
-    while (endIndex < points.length && points[endIndex].decorationCurve === curve) {
-      const previous = points[endIndex - 1];
-      const end = points[endIndex];
+    // All subdivisions of a cubic belong to one PGF input object.
+    do {
+      const previous = points[index - 1];
+      const end = points[index++];
       length += Math.hypot(end.x - previous.x, end.y - previous.y);
-      endIndex += 1;
-    }
-    segments.push({ type: "curve", from, to: points[endIndex - 1], curve, length });
-    index = endIndex;
+    } while (curve && points[index]?.decorationCurve === curve);
+    segments.push({ type: curve ? "curve" : "line", from, to: points[index - 1], curve, length, endIndex: index - 1 });
   }
   return segments;
 }

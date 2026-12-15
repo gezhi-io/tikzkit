@@ -1,40 +1,11 @@
 import { roundPoint } from "../../engine/math.js";
+import { SP_PER_CM } from "../../engine/units.js";
+import { PGF_SP as SP_PER_PT } from "../../engine/pgf-fixed-point.js";
 
 // pgfcorepathconstruct.code.tex tests each direction independently against
 // .01 TeX pt. This is a physical tolerance, not a percentage of the step.
-const SP_PER_PT = 65536;
-const SP_PER_CM = SP_PER_PT * 7227 / 254;
 const END_ALLOWANCE_SP = Math.round(.01 * SP_PER_PT);
 const GRID_LINE_LIMIT = 32768;
-
-// TeX scans a literal with a 16-bit fractional part,
-// then converts physical units, truncating the result. A unitless factor
-// instead multiplies an already scanned basis vector (pgfpointxy).
-const UNIT_RATIOS = { cm: [7227,254], mm: [7227,2540], in: [7227,100], pt: [1,1] };
-function gridComponent(raw, axis, basis) {
-  const match = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(cm|mm|in|pt)?$/i.exec(String(raw).trim());
-  if (!match) return null;
-  const n = Number(match[1]);
-  const fixed = Math.sign(n) * Math.round(Math.abs(n) * SP_PER_PT);
-  const unit = UNIT_RATIOS[match[2]];
-  if (unit) {
-    const length = Math.trunc(fixed * unit[0] / unit[1]);
-    return axis === "x" ? { x: length, y: 0 } : { x: 0, y: length };
-  }
-  const scale = cm => Math.trunc(fixed * Math.trunc(cm * SP_PER_CM) / SP_PER_PT);
-  return { x: scale(basis[axis].x), y: scale(basis[axis].y) };
-}
-
-export function gridCartesianPair(x, y, basis) {
-  const a = gridComponent(x, "x", basis), b = gridComponent(y, "y", basis);
-  return a && b ? { x: (a.x + b.x) / SP_PER_CM, y: (a.y + b.y) / SP_PER_CM } : null;
-}
-
-export function gridLiteralPoint(raw, basis) {
-  const text = String(raw || "").trim();
-  const pair = /^([^(),]+),([^(),]+)$/.exec(text.startsWith("(") && text.endsWith(")") ? text.slice(1, -1) : text);
-  return pair ? gridCartesianPair(pair[1], pair[2], basis) : null;
-}
 
 export function gridStep(layers, resolvePair, resolvePoint) {
   let x = "1cm", y = "1cm";

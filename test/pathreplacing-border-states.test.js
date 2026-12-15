@@ -7,8 +7,20 @@ import { tikzLibrary as pathreplacingLibrary } from "../src/tikz/libraries/decor
 
 test("decorations.pathreplacing registry records border terminal-state behavior", () => {
   assert.ok(pathreplacingLibrary.implements.includes("border path replacement"));
-  assert.match(pathreplacingLibrary.implementedBy, /appendBorderOnPolyline/);
+  assert.match(pathreplacingLibrary.implementedBy, /applyBorderDecoration.*appendSteppedPath/);
   assert.match(pathreplacingLibrary.notes, /border.*last/i);
+});
+
+test("the last border stroke requires a whole amplitude even one scaled point below it", () => {
+  const source = String.raw`
+\begin{tikzpicture}[decoration={border,segment length=10pt,amplitude=5pt}]
+  \draw[decorate] (0,0) -- (25pt,0);
+  \draw[decorate] (0,1) -- (24.99998pt,1);
+\end{tikzpicture}`;
+  const { ir, diagnostics } = tikzToSvg(source);
+  assert.deepEqual(diagnostics, []);
+  const paths = ir.items.filter(i => i.type === "path");
+  assert.deepEqual(paths.map(p => p.commands.filter(c => c.type === "lineTo").length), [3, 2]);
 });
 
 for (const fixture of ["flowchart", "math", "physics"]) {

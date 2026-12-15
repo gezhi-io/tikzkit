@@ -2629,12 +2629,16 @@ test("replaces complete decorated subpaths with native-style normal ticks", () =
   const terminalTick = path.commands.at(-1);
 
   assert.deepEqual(diagnostics, []);
-  assert.equal(path.commands.length, 16, `expected periodic ticks only at complete state origins, got ${JSON.stringify(path.commands)}`);
+  // TeX scans .25cm as 466169sp. On two 1864679sp legs there
+  // are eight full states and a final tick with 6sp still to go.
+  assert.equal(path.commands.length, 18);
   assert.deepEqual(firstMove, { type: "moveTo", x: 0, y: 0.1 });
   assert.deepEqual(firstTick, { type: "lineTo", x: 0, y: -0.1 });
   assert.deepEqual(secondMove, { type: "moveTo", x: 0.25, y: 0.1 });
   assert.deepEqual(secondTick, { type: "lineTo", x: 0.25, y: -0.1 });
-  assert.deepEqual(terminalTick, { type: "lineTo", x: 1.1, y: 0.75 });
+  assert.deepEqual(path.commands[9], { type: "lineTo", x: 1, y: -0.1 });
+  assert.deepEqual(path.commands[15], { type: "lineTo", x: 1.1, y: 0.75 });
+  assert.deepEqual(terminalTick, { type: "lineTo", x: 1.1, y: 1 });
 });
 
 test("replaces paths with fixed-radius and expanding wave arcs", () => {

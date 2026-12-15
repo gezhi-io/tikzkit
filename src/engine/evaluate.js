@@ -1,5 +1,5 @@
 import { applyPathDecoration, supportedPathDecoration, decoratedSnakeOmitsArrowPaintBounds } from "../tikz/decorations/path.js";
-import { literalRegisterLengthCm, parseFinitePgfLength } from "./units.js";
+import { literalCartesianPair, literalCartesianPoint, literalRegisterLengthCm, parseFinitePgfLength } from "./units.js";
 import { appendTabularPictureLayout } from "./tabularPictures.js";
 import { coordinateComponentHasDimension, parseCoordinateCanvasDimension, parseCoordinateFactor, resolveImplicitTwoPartCoordinate } from "./coordinateComponents.js";
 import { layoutNativeMath } from "../tex/mathBox.js";
@@ -139,7 +139,7 @@ import { isBarPlotHandler } from "../pgf/barPlot.js";
 import { tikzPlotFileRuns } from "../tikz/pathOperations/plotFile.js";
 import { pathCornerInset, pathCornerMarks } from "./pathCornerMarks.js";
 import { resolveArrowActions, withoutArrowActions } from "../tikz/pathOperations/arrowActions.js";
-import { gridCartesianPair, gridLiteralPoint, gridSegments, gridStep } from "../tikz/pathOperations/grid.js";
+import { gridSegments, gridStep } from "../tikz/pathOperations/grid.js";
 import { ellipseOptionLayers, ellipseRadiusKeys, hasOppositeEllipseWinding, markEllipseControlBounds, usesCompoundEllipses } from "../tikz/pathOperations/ellipse.js";
 import {
   addMatrixDelimiters as addMatrixLibraryDelimiters,
@@ -1644,7 +1644,7 @@ function interpretPathStatement(statement, env, ir, diagnostics) {
       ir.items.push(item);
       afterContour = ir.items.length;
       addDecorationMarkers(item, pathOptions, pathEnv, ir, diagnostics);
-      for (const postactionDecoration of postactionDecorationPathItems(built, pathOptions, pathEnv)) {
+      for (const postactionDecoration of postactionDecorationPathItems(built, pathOptions, pathEnv, diagnostics)) {
         ir.items.push(postactionDecoration);
       }
       addPostactionShowPathConstructionItems(built, pathOptions, pathEnv, ir, diagnostics);
@@ -1781,6 +1781,11 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
   const pathScopes = [];
   const boundsMoves = [];
   const gridLiterals = segments.some(s => s.value === "grid") ? new WeakMap() : null;
+  // Keep TeX's scanned endpoints for the decoration automaton, including a
+  // later postaction. Don't round the original path or expose this in the IR.
+  const hasDecoration = pathOptions.decoration || pathOptions.postaction ||
+    segments.some(s => s.kind === "options" && (s.options?.decoration || s.options?.postaction));
+  const decorationPoints = hasDecoration ? new WeakMap() : null;
   const compoundEllipses = usesCompoundEllipses(segments, pathOptions, pathStyle);
   const shapes = [];
   const splitContours = [];
@@ -1933,10 +1938,10 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
         const gridOptions = normalizeOptions("path", resolveDynamicOptions(pendingOptions, env), env).options;
         const inverse = inverseAffineTransform(coordinateTransformForEnvironment(env));
         const local = (p, literal) => inverse ? applyTransform(p, inverse) : literal;
-        const corner = (p, literal) => gridLiteralPoint(gridLiterals.get(p), env.basis) || local(p, literal);
+        const corner = (p, literal) => literalCartesianPoint(gridLiterals.get(p), env.basis) || local(p, literal);
         const step = gridStep([effectivePathOptions, gridOptions],
-          (x, y) => gridCartesianPair(x, y, env.basis) || resolveImplicitTwoPartCoordinate(x, y, env),
-          raw => gridLiteralPoint(raw, env.basis) || (shouldResolveAsLocalRectangleCorner(raw)
+          (x, y) => literalCartesianPair(x, y, env.basis) || resolveImplicitTwoPartCoordinate(x, y, env),
+          raw => literalCartesianPoint(raw, env.basis) || (shouldResolveAsLocalRectangleCorner(raw)
             ? resolveLocalCoordinate(raw, env, diagnostics) : local(resolveCoordinate(raw, env, diagnostics), null)));
         const lines = gridSegments(corner(current, currentLocal), corner(point, localPoint), step,
           p => applyCoordinateTransform(p, env),
@@ -2049,6 +2054,17 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
         if (shouldBreakAtNodeExit(nodeRef) && nodeRef.node.shape !== "coordinate") pendingBorderMove = commands.at(-1);
         endNodeRef = nodeRef;
         // A moveto changes the pen, not the support point used by [turn].
+      }
+      if (decorationPoints && !nodeRef && !turnedPoint) {
+        const vertex = commands.at(-1);
+        const literal = literalCartesianPoint(substituteTextVariables(segment.raw, env.variables), env.basis);
+        if (literal && vertex?.x === point.x && vertex.y === point.y) {
+          const base = decorationPoints.get(relativeOrigin) || relativeOrigin;
+          const offset = segment.relative ? applyCoordinateTransformVector(literal, env) : null;
+          const scanned = offset ? { x: base.x + offset.x, y: base.y + offset.y } : applyCoordinateTransform(literal, env);
+          decorationPoints.set(vertex, scanned);
+          decorationPoints.set(point, scanned);
+        }
       }
       relativeBase = segment.relative === "temporary" ? relativeOrigin : point;
       pending = null;
@@ -2509,7 +2525,9 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
   if (pendingBorderMove && commands.at(-1) === pendingBorderMove &&
       (pathStyle.markerStart || pathStyle.markerEnd || styleHints.markerStart || styleHints.markerEnd)) commands.pop();
   const roundedCommands = cornerMarks.resolve();
-  const decoratedCommands = applyPathDecoration(roundedCommands, effectivePathOptions, env);
+  const decoratedCommands = applyPathDecoration(roundedCommands, effectivePathOptions, env, {
+    scannedPoints: decorationPoints, boundsMoves, diagnostics
+  });
   // PGF surveys endpoints and control points before replacing corner markers.
   // A large or negative inset may paint outside that surveyed paper.
   const originalBounds = roundedCommands === commands && decoratedCommands.length ? null : commands;
@@ -2517,6 +2535,7 @@ function buildPath(segments, env, diagnostics, pathOptions = {}, pathStyle = {},
     commands: decoratedCommands,
     constructionCommands: roundedCommands !== commands && decoratedCommands === roundedCommands ? commands : null,
     decorationInputCommands: roundedCommands,
+    decorationPoints,
     decorationOptions: effectivePathOptions,
     boundsCommands: boundsMoves.length ? boundsMoves.concat(originalBounds || []) : originalBounds,
     hasPlotGeometry,
@@ -15412,7 +15431,7 @@ function parseArcRadii(options = {}, env = {}) {
   return { rx, ry };
 }
 
-function postactionDecorationPathItems(built, pathOptions, env) {
+function postactionDecorationPathItems(built, pathOptions, env, diagnostics) {
   const items = [];
   for (const parsedPostaction of resolvedPostactionOptionsList(pathOptions, env)) {
     // A postaction usually only says `decorate`; PGF resolves the named
@@ -15425,11 +15444,15 @@ function postactionDecorationPathItems(built, pathOptions, env) {
     const normalized = normalizeOptions("draw", rawOptions, env);
     const postactionOptions = { ...normalized.options, ...normalized.semantic };
     const sourceCommands = built.decorationInputCommands || built.boundsCommands || built.commands;
-    const commands = applyPathDecoration(sourceCommands, postactionOptions, env);
+    const boundsMoves = [];
+    const commands = applyPathDecoration(sourceCommands, postactionOptions, env, {
+      scannedPoints: built.decorationPoints, boundsMoves, diagnostics
+    });
     if (!commands.length) continue;
     const style = drawablePathStyle(scaleCanvasStyle(normalized.style, pathStyleScaleEnv(env, rawOptions)));
     items.push(createPathShape(commands, style, {
       subtype: "postaction-decoration",
+      ...(boundsMoves.length && { constructionCommands: boundsMoves.concat(commands) }),
       includeStrokeBounds: true,
       includeArrowNormalBounds: true,
       includeArrowBounds: true,

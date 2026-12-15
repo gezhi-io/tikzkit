@@ -5,7 +5,7 @@ import { legacySnakeSpec, applyLegacySnakePath } from "../libraries/snakes.js";
 import { applyKochSnowflakeDecoration } from "../libraries/decorations.fractals.js";
 import { isTextAlongPathDecoration } from "../libraries/decorations.text.js";
 
-export function applyPathDecoration(commands, pathOptions, env) {
+export function applyPathDecoration(commands, pathOptions, env, survey) {
   const legacySnake = legacySnakeSpec(pathOptions, env);
   if (legacySnake) return applyLegacySnakePath(commands, legacySnake);
   if (!tikzBoolean(pathOptions.decorate)) return commands;
@@ -14,9 +14,9 @@ export function applyPathDecoration(commands, pathOptions, env) {
   // stroke/fill path. The evaluator retains the input for text placement.
   if (isTextAlongPathDecoration(decoration)) return [];
   if (decoration.brace) return applyBraceDecoration(commands, decoration, env);
-  if (decoration.border) return applyBorderDecoration(commands, decoration, env);
-  if (decoration.ticks) return applyTicksDecoration(commands, decoration, env);
-  if (decoration.waves || decoration["expanding waves"]) return applyWavesDecoration(commands, decoration, env);
+  if (decoration.border) return applyBorderDecoration(commands, decoration, env, survey);
+  if (decoration.ticks) return applyTicksDecoration(commands, decoration, env, survey);
+  if (decoration.waves || decoration["expanding waves"]) return applyWavesDecoration(commands, decoration, env, survey);
   if (decoration["Koch snowflake"]) return applyKochSnowflakeDecoration(commands);
   return applyPathMorphingDecoration(commands, decoration, env);
 }
