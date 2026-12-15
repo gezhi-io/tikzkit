@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { tikzToSvg } from "../src/index.js";
@@ -31,6 +32,29 @@ function points(command) {
     .map((match) => ({ x: Number(match[1]), y: Number(match[2]) }));
 }
 
+// MacTeX 2025: \pgfpointanchor on the child frame and title nodes relative
+// to the parent's south west. Projection rounding contributes < .02 TeX pt.
+for (const [name, bottom, title, titleY] of [
+  ["algorithm", 133.23494, "Risk score", 160.4659],
+  ["physics", 111.6856, "Energy density", 139.88878],
+  ["math", 120.40398, "$x^2-y^2$", 149.20496]
+]) {
+  test("colorbar and title match the native frame: " + name, () => {
+    const source = readFileSync(new URL("./fixtures/examples/pgfplots/colorbar-top/" + name + ".tex", import.meta.url), "utf8");
+    const { diagnostics, ir } = tikzToSvg(source);
+    assert.deepEqual(diagnostics, []);
+    const bar = ir.items.find(item => item.style?.shading === "axis");
+    const label = text => ir.items.find(item => item.type === "textNode" && item.text === text);
+    function close(cm, pt) {
+      const actual = cm * 72.27 / 2.54;
+      assert.ok(Math.abs(actual - pt) < .025, actual + "pt vs " + pt + "pt");
+    }
+    close(bar.commands[0].y, bottom);
+    close(label(title).y, titleY);
+    if (name === "algorithm") close(label("Pipeline risk").y, 125.45752);
+  });
+}
+
 for (const orientation of ["horizontal", "right", "left"]) {
   test(`pgfplots ${orientation} colorbar positions all compass anchors at the requested point`, () => {
     const options = { "colorbar horizontal": orientation === "horizontal", colorbar: orientation };
@@ -52,6 +76,28 @@ for (const orientation of ["horizontal", "right", "left"]) {
   });
 }
 
+test("only named parent anchors retain the colorbar's composed shifts", () => {
+  const source = readFileSync(new URL("./fixtures/examples/pgfplots/colorbar-top/algorithm.tex", import.meta.url), "utf8");
+  const bottom = input => {
+    const { diagnostics, ir } = tikzToSvg(input);
+    assert.deepEqual(diagnostics, []);
+    return ir.items.find(item => item.style?.shading === "axis").commands[0].y * 72.27 / 2.54;
+  };
+  const reset = "colorbar shift/.style={}";
+  for (const [input, expected] of [
+    [source.replace("yshift=0.3cm,", ""), 124.69904],
+    [source.replace("yshift=0.3cm", "yshift=0.6cm"), 141.77086],
+    [source.replace("title={Pipeline risk},", ""), 111.6801],
+    [source.replace("colorbar horizontal,", reset + ",colorbar horizontal,"), 133.23494],
+    [source.replace("colorbar horizontal,", "colorbar horizontal," + reset + ","), 141.77084],
+    [source.replace("yshift=", reset + ",yshift="), 141.77084],
+    [source.replace("parent axis.above north west", "0.5,1.08").replace("yshift=0.3cm", "yshift=0.6cm"), 120.39871]
+  ]) {
+    const actual = bottom(input);
+    assert.ok(Math.abs(actual - expected) < .025, actual + "pt vs " + expected + "pt");
+  }
+});
+
 test("pgfplots horizontal colorbar can anchor above the parent with upper ticks", () => {
   const { commands, parent } = render(
     "{at={(parent axis.above north west)},anchor=south west,yshift=0.3cm,xtick={-1,0,1},xticklabel pos=upper}"
@@ -61,7 +107,8 @@ test("pgfplots horizontal colorbar can anchor above the parent with upper ticks"
   const tickLines = commands.filter((command) => command.includes("axis colorbar tick,"));
   const labels = commands.filter((command) => command.includes("axis colorbar tick label"));
 
-  assert.ok(Math.abs(Math.min(...rectangle.map((point) => point.y)) - (parent.maxY + 0.3)) < 0.001);
+  // The explicit +.3cm cancels the horizontal colorbar's -.3cm shift.
+  assert.ok(Math.abs(rectangle[0].y - parent.maxY) < 0.00001);
   assert.equal(tickLines.length, 6);
   assert.ok(tickLines.every((command) => {
     const [from, to] = points(command);

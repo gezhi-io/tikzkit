@@ -2277,7 +2277,14 @@ test("pgfplots 3d axis lowering owns frame, ticks, and labels", () => {
     assert.match(labels[index], /tikzkit tex node anchors[^\]]*anchor=center/);
   }
   assert.match(labels[2], /rotate=90/);
-  assert.equal(labels[3], String.raw`\node[axis label, anchor=south] at (0.55,1.45) {Surface};`);
+  const ptPerCm = 72.27 / 2.54;
+  const top = 1.2 * ptPerCm;
+  assert.match(labels[3], /tikzkit tex node anchors/);
+  assertLabelAnchor(labels, "Surface", "south", [0.55 * ptPerCm, top + 6]);
+  const shifted = renderAxisLabels3D({
+    title: "Shifted", "every axis title shift": "3pt", "title style": "xshift=2pt,yshift=1pt"
+  }, ranges, geometry);
+  assertLabelAnchor(shifted, "Shifted", "south", [0.55 * ptPerCm + 2, top + 4]);
 });
 
 test("pgfplots background 3d ticks exclude the three foreground box edges", () => {

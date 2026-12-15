@@ -17,10 +17,10 @@ export function renderMatrixColorbar(axisOptions = {}, ranges, geometry, parentB
   const colors = { ...axisOptions, "point meta min": meta.min, "point meta max": meta.max, "tikzkit explicit surface point meta": true };
   let edge;
   const commands = renderColorbarInBounds(colors, { zMin: meta.min, zMax: meta.max }, bounds, bounds, {
-    outerBounds(style, orientation) {
-      edge = style.at ? (String(style.at).includes("parent axis.above north") ? "maxY" : null)
-        : { horizontal: "minY", left: "minX", right: "maxX" }[orientation];
-      return edge ? { ...bounds, [edge]: 0 } : bounds;
+    outerEdge(key) {
+      // Reserve this component for the local bounding-box shift below.
+      edge = key;
+      return 0;
     },
     planTicks(style, orientation, width, height) {
       const axis = orientation === "horizontal" ? "x" : "y";

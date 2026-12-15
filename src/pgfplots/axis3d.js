@@ -1,5 +1,6 @@
 import { createScaledTickFormat, formatAxisNumber, formatAxisPoint, formatScaledAxisTickLabel, joinOptions } from "./format.js";
 import { createAxisGeometry, pgfplotsViewDirection } from "./geometry.js";
+import { colorbarBox } from "./colorbarGeometry.js";
 import { pgfplotsSurfaceColor } from "./surface.js";
 import {
   axisAutoMajorTickCount,
@@ -28,7 +29,7 @@ import { pgfplotsCompatAtLeast, pgfplotsCompatLevel } from "./compat.js";
 import { parseTikzFontPatch } from "../tex/fontSpec.js";
 import { layoutNativeMath } from "../tex/mathBox.js";
 import { layoutNativeText, layoutNativeMixedText } from "../tex/textBox.js";
-import { axisDescriptionPoint, renderAxisLabels } from "./labels.js";
+import { axisDescriptionPoint, axisTitlePlacement, renderAxisLabels } from "./labels.js";
 import {
   estimateFormulaBox,
   formulaTotalHeight,
@@ -867,32 +868,33 @@ function dedupeAdjacentCommands(commands) {
 export function renderAxisLabels3D(axisOptions, ranges, geometry) {
   const commands = [];
   const layout = axis3DAnnotationLayout(axisOptions, ranges, geometry);
-  if (axisOptions.xlabel) {
-    const placement = axis3DAxisLabelPlacement(axisOptions, "x", axisOptions.xlabel, ranges, geometry, layout);
-    commands.push(axis3DAxisLabelCommand("x", axisOptions.xlabel, placement));
-  }
-  if (axisOptions.ylabel) {
-    const placement = axis3DAxisLabelPlacement(axisOptions, "y", axisOptions.ylabel, ranges, geometry, layout);
-    commands.push(axis3DAxisLabelCommand("y", axisOptions.ylabel, placement));
-  }
-  if (axisOptions.zlabel) {
-    const placement = axis3DAxisLabelPlacement(axisOptions, "z", axisOptions.zlabel, ranges, geometry, layout);
-    commands.push(axis3DAxisLabelCommand("z", axisOptions.zlabel, placement));
+  for (const axis of ["x", "y", "z"]) {
+    const text = axisOptions[`${axis}label`];
+    if (!text) continue;
+    const placement = axis3DAxisLabelPlacement(axisOptions, axis, text, ranges, geometry, layout);
+    commands.push(axis3DAxisLabelCommand(text, placement));
   }
   if (axisOptions.title) {
-    // A 3D top-face midpoint can be materially below the projected box's
-    // highest corner. PGFPlots positions an axis title above the full axis
-    // picture, so anchor it from the projected bbox rather than the top-face
-    // midpoint.
-    const bounds = axis3DProjectedBounds(ranges, geometry);
-    const titlePoint = { x: (bounds.minX + bounds.maxX) / 2, y: bounds.maxY };
-    const titleFont = roleFontOption("title", axisOptions, fontFromStyle(axisOptions["title style"]) || axisOptions["axis title font"]);
-    commands.push(`\\node[${joinOptions(["axis label", "anchor=south", titleFont ? `font=${titleFont}` : ""])}] at ${formatAxisPoint(offsetPoint(titlePoint, 0, 0.25))} {${axisOptions.title}};`);
+    const title = axis3DTitlePlacement(axisOptions, axis3DProjectedBounds(ranges, geometry));
+    commands.push(axis3DAxisLabelCommand(axisOptions.title, title));
   }
   return commands;
 }
 
-function axis3DAxisLabelCommand(axis, text, placement) {
+function axis3DTitlePlacement(options, bounds) {
+  // The top of the projected box is not the midpoint of the 3D top face.
+  // Use this same TeX node for painting and the parent axis's outer anchors.
+  const frame = { origin: { x: bounds.minX, y: bounds.minY }, width: bounds.width, height: bounds.height };
+  const title = axisTitlePlacement(options, frame, () => ({ x: (bounds.minX + bounds.maxX) / 2, y: bounds.maxY }));
+  return {
+    ...title,
+    font: roleFontOption("title", options, title.style.font || options["axis title font"]),
+    rotation: axis3DLabelRotationDegrees(title.style),
+    innerSep: title.style["inner sep"]
+  };
+}
+
+function axis3DAxisLabelCommand(text, placement) {
   return `\\node[${joinOptions([
     "axis label",
     "tikzkit native math, tikzkit tex node anchors, tikzkit layout bbox",
@@ -1045,7 +1047,7 @@ export function renderAxis3DColorbar(axisOptions = {}, ranges, geometry) {
     bounds, parentBounds, { projected3D: geometry });
 }
 
-export function renderColorbarInBounds(axisOptions, colorRanges, bounds, parentBounds, { projected3D, outerBounds, planTicks } = {}) {
+export function renderColorbarInBounds(axisOptions, colorRanges, bounds, parentBounds, { projected3D, outerEdge, planTicks } = {}) {
   if (!axisColorbarEnabled(axisOptions)) return [];
   const orientation = colorbarOrientation(axisOptions);
   const styleOptions = parseColorbarStyle(axisOptions["colorbar style"]);
@@ -1054,20 +1056,9 @@ export function renderColorbarInBounds(axisOptions, colorRanges, bounds, parentB
     axisOptions,
     fontFromStyle(styleOptions["tick label style"]) || styleOptions["tick label font"]
   );
-  const parentWidth = bounds.width || projected3D?.width || 1;
-  const parentHeight = bounds.height || projected3D?.height || 1;
-  const width = colorbarDimension(
-    styleOptions.width ?? (orientation === "horizontal" ? undefined : axisOptions["colorbar/width"]),
-    orientation === "horizontal" ? parentWidth : 0.5,
-    parentWidth
+  const { xMin, xMax, yMin, yMax, width, height } = colorbarBox(
+    axisOptions, styleOptions, orientation, bounds, outerEdge ?? (key => parentBounds[key])
   );
-  const height = colorbarDimension(
-    styleOptions.height ?? (orientation === "horizontal" ? axisOptions["colorbar/width"] : undefined),
-    orientation === "horizontal" ? 0.5 : parentHeight,
-    parentHeight
-  );
-  const box = colorbarBox(styleOptions, bounds, outerBounds?.(styleOptions, orientation) ?? parentBounds, width, height, orientation);
-  const { xMin, xMax, yMin, yMax } = box;
   const commands = [];
   const gradientStops = colorbarGradientStops(colorRanges, axisOptions);
   const horizontal = orientation === "horizontal";
@@ -1257,39 +1248,6 @@ function roleFontOption(role, axisOptions, explicit) {
   return pgfplotsRoleFontCommand(role, axisOptions, explicit);
 }
 
-function colorbarDimension(raw, fallback, parentAxisDimension = fallback) {
-  if (raw === undefined || raw === null || raw === true || String(raw).trim() === "") return fallback;
-  const parentMatch = String(raw).trim().match(/^([-+]?\d*\.?\d+)\s*\*\s*\\pgfkeysvalueof\{\/pgfplots\/parent axis (?:height|width)\}$/);
-  if (parentMatch) {
-    const factor = Number(parentMatch[1]);
-    if (Number.isFinite(factor) && factor > 0) return factor * parentAxisDimension;
-  }
-  const parsed = parseDimension(String(raw), {});
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
-
-function colorbarBox(styleOptions, bounds, parentBounds, width, height, orientation) {
-  const defaults = orientation === "horizontal"
-    ? { at: { x: bounds.minX, y: parentBounds.minY - 0.3 }, anchor: "north west" }
-    : orientation === "left"
-      ? { at: { x: parentBounds.minX - 0.3, y: bounds.maxY }, anchor: "north east" }
-      : { at: { x: parentBounds.maxX + 0.3, y: bounds.maxY }, anchor: "north west" };
-  const rawAt = colorbarAt(styleOptions.at, bounds, parentBounds) || defaults.at;
-  const at = {
-    x: rawAt.x + colorbarShift(styleOptions.xshift),
-    y: rawAt.y + colorbarShift(styleOptions.yshift)
-  };
-  const anchor = String(styleOptions.anchor || defaults.anchor).trim().toLowerCase();
-  let xMin = at.x;
-  let yMin = at.y - height;
-  if (anchor.includes("east")) xMin = at.x - width;
-  if (anchor.includes("south")) yMin = at.y;
-  // PGFPlots cardinal anchors are edge midpoints of the inner axis rectangle.
-  if (["center", "north", "south"].includes(anchor)) xMin = at.x - width / 2;
-  if (["center", "east", "west"].includes(anchor)) yMin = at.y - height / 2;
-  return { xMin, xMax: xMin + width, yMin, yMax: yMin + height };
-}
-
 export function axis3DParentBounds(axisOptions = {}, ranges = {}, geometry = {}) {
   const projected = axis3DProjectedBounds(ranges, geometry);
   // PGF's parent description box encloses the painted frame and actual
@@ -1398,9 +1356,9 @@ export function axis3DParentBounds(axisOptions = {}, ranges = {}, geometry = {})
     ));
   }
   if (axisOptions.title) {
-    const titleFont = roleFontOption("title", axisOptions, fontFromStyle(axisOptions["title style"]) || axisOptions["axis title font"]);
-    const at = offsetPoint({ x: (projected.minX + projected.maxX) / 2, y: projected.maxY }, 0, 0.25);
-    includeBounds(bounds, axis3DTextNodeBounds(at, axisOptions.title, titleFont, "south"));
+    const title = axis3DTitlePlacement(axisOptions, projected);
+    includeBounds(bounds, axis3DTextNodeBounds(title.point, axisOptions.title, title.font,
+      title.anchor, title.rotation, title.innerSep));
   }
   return {
     ...bounds,
@@ -1497,35 +1455,6 @@ function includeBounds(target, addition) {
   target.maxX = Math.max(target.maxX, addition.maxX);
   target.minY = Math.min(target.minY, addition.minY);
   target.maxY = Math.max(target.maxY, addition.maxY);
-}
-
-function colorbarShift(raw) {
-  if (raw === undefined || raw === null || raw === true || raw === false) return 0;
-  const value = parseDimension(String(raw), {});
-  return Number.isFinite(value) ? value : 0;
-}
-
-function colorbarAt(raw, bounds, parentBounds = bounds) {
-  if (raw === undefined || raw === null || raw === true) return null;
-  const text = String(raw).trim().replace(/^\{([\s\S]*)\}$/, "$1").trim();
-  const parentAnchor = text.match(/^\(?\s*parent axis\.(above north west|above north|above north east)\s*\)?$/i);
-  if (parentAnchor) {
-    const anchor = parentAnchor[1].toLowerCase();
-    return {
-      x: anchor.endsWith("west")
-        ? bounds.minX
-        : anchor.endsWith("east")
-          ? bounds.maxX
-          : (bounds.minX + bounds.maxX) / 2,
-      y: parentBounds.maxY
-    };
-  }
-  const match = text.match(/^\(?\s*([-+]?\d*\.?\d+)\s*,\s*([-+]?\d*\.?\d+)\s*\)?$/);
-  if (!match) return null;
-  return {
-    x: bounds.minX + Number(match[1]) * bounds.width,
-    y: bounds.minY + Number(match[2]) * bounds.height
-  };
 }
 
 function colorbarTickValues(raw, ranges, height, styleOptions = {}) {

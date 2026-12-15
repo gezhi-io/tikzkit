@@ -159,29 +159,31 @@ export function renderAxisLabels(axisOptions = {}, ranges = {}, geometry = {}, t
   }
   if (axisOptions.title) {
     const titleStyle = axisOptions["title style"];
-    const titleStyleOptions = parseOptions(String(titleStyle || ""));
-    const styledPoint = axisDescriptionPoint(titleStyleOptions.at, geometry);
     const titleRanges = geometry.transformRanges || ranges;
-    const basePoint = styledPoint || geometry.mapPoint({
+    const { point, anchor } = axisTitlePlacement(axisOptions, geometry, () => geometry.mapPoint({
       x: (titleRanges.xMin + titleRanges.xMax) / 2,
       y: titleRanges.yMax
-    });
-    const defaultShift = axisTitleDefaultShift(axisOptions);
-    const point = offsetPoint(
-      basePoint,
-      explicitStyleShift(titleStyleOptions.xshift, 0),
-      defaultShift + explicitStyleShift(titleStyleOptions.yshift, 0)
-    );
+    }));
     const titleOptions = [
       "axis label",
       "tikzkit layout bbox",
       titleFont ? `font=${titleFont}` : "",
-      `anchor=${String(titleStyleOptions.anchor || "south").trim()}`,
+      `anchor=${anchor}`,
       ...axisLabelVisualOptions(titleStyle)
     ];
     commands.push(`\\node[${joinOptions(titleOptions)}] at ${formatAxisPoint(point)} {${axisLabelText(axisOptions.title, titleStyle)}};`);
   }
   return commands;
+}
+
+// PGFPlots installs every axis title at the projected frame's top midpoint,
+// then appends title style. The default 6pt is independent of plot scaling.
+export function axisTitlePlacement(axisOptions, geometry, defaultPoint) {
+  const style = parseOptions(String(axisOptions["title style"] || "").trim().replace(/^\{([\s\S]*)\}$/, "$1"));
+  const base = axisDescriptionPoint(style.at, geometry) || defaultPoint();
+  const point = offsetPoint(base, explicitStyleShift(style.xshift, 0),
+    axisTitleDefaultShift(axisOptions) + explicitStyleShift(style.yshift, 0));
+  return { point, anchor: String(style.anchor || "south").trim(), style };
 }
 
 function axisTitleDefaultShift(axisOptions = {}) {
