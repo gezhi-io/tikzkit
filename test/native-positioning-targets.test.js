@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -81,6 +81,88 @@ test("default diagonal node distance is a pair, not Euclidean length one", () =>
   at(p, "defaultpair", 1, 1);
   at(p, "pair", 1, 1);
   at(p, "single", Math.SQRT1_2, Math.SQRT1_2);
+});
+
+test("legacy directions append shifts but only the last target supplies the center", () => {
+  const p = positions(String.raw`
+    \node[box] (A) at (1,4) {};
+    \node[box] (B) at (5,8) {};
+    \node[box,right of=A,below of=B] (different) {};
+    \node[box,below of=B,right of=A] (reverse) {};
+    \node[box,right of=A] (twice) [/tikz/right of=B] {};
+    \node[box,nextcolumn,right of=B] (styled) {};
+    \node[box,right of=A,left of=B] (cancel) {};
+    \node[box,right of=A,below of=B] (lateAt) at (0,0) {};
+    \node[box] [right of=A] at (6,-2) (twoGroups) {};
+    \node[box] [right of=A,below of=B] at (6,-2) (twoMoves) {};
+    \node[box] (earlyAt) at (0,0) [right of=A,below of=B] {};`,
+    "node distance=2cm,nextcolumn/.style={right of=A}", false);
+  at(p, "different", 7, 6);
+  at(p, "reverse", 3, 2);
+  at(p, "twice", 9, 8);
+  at(p, "styled", 9, 8);
+  at(p, "cancel", 5, 8);
+  at(p, "lateAt", 2, -2);
+  at(p, "twoGroups", 8, -2);
+  at(p, "twoMoves", 8, -4);
+  at(p, "earlyAt", 7, 6);
+});
+
+test("legacy polar shifts use the final scalar distance, not the modern distance pair", () => {
+  const p = positions(String.raw`
+    \node[box] (A) at (1,4) {};
+    \node[box,right of=A,node distance=3cm,below of=A] (later) {};
+    \node[box,above right of=A] (diagonal) {};
+    \node[box,anchor=north,above of=A] (centered) {};
+    \node[box,above of=A,anchor=north] (anchored) {};
+    \node[box,right of=A,node distance=10] (points) {};`, "node distance=2cm and 4cm");
+  at(p, "later", 4, 1);
+  at(p, "diagonal", 1 + Math.SQRT2, 4 + Math.SQRT2);
+  at(p, "centered", 1, 6);
+  at(p, "anchored", 1, 5.5);
+  at(p, "points", 1 + 10 * 2.54 / 72.27, 4);
+});
+
+test("legacy shifts use only local rotations and scales preceding each move", () => {
+  const p = positions(String.raw`
+    \node[box] (A) at (1,1) {};
+    \node[box,rotate=90,right of=A] (before) {};
+    \node[box,right of=A,rotate=90] (after) {};
+    \node[box,right of=A,rotate=90,below of=A] (between) {};
+    \node[box,scale=2,right of=A] (scaled) {};
+    \node[box,right of=A,scale=2] (unscaled) {};`, "", false);
+  at(p, "before", 1, 2);
+  at(p, "after", 2, 1);
+  at(p, "between", 3, 1);
+  at(p, "scaled", 3, 1);
+  at(p, "unscaled", 2, 1);
+});
+
+test("modern positioning keeps its own shift alongside legacy transforms", () => {
+  const p = positions(String.raw`
+    \node[box] (A) at (1,4) {};
+    \node[box] (B) at (5,8) {};
+    \node[box,right of=A,above=1cm of B] (modern) {};
+    \node[box,above=1cm of B,right of=A] (legacy) {};
+    \begin{scope}[rotate=90,scale=2]
+      \node[box,right of=A,below of=A] (reset) {};
+      \node[box,right of=A,below of=A,transform shape] (rotated) {};
+    \end{scope}`);
+  at(p, "modern", 6, 10);
+  at(p, "legacy", 2, 5);
+  at(p, "reset", 2, 3);
+  at(p, "rotated", 3, 6);
+});
+
+test("KIT dependencies place Algorithmen II and its descendants one row below the network course", () => {
+  const url = new URL("./fixtures/examples/latex-examples/informatikstudium-kit-abhaengigkeitsgraph.tex", import.meta.url);
+  const { ir, diagnostics } = tikzToSvg(readFileSync(url, "utf8"));
+  assert.deepEqual(diagnostics, []);
+  at(ir.coordinates, "datenbanken", 3.5, -10.5);
+  at(ir.coordinates, "rechnernetze", 10.5, -10.5);
+  at(ir.coordinates, "algii", 7, -14);
+  at(ir.coordinates, "propa", 10.5, -14);
+  at(ir.coordinates, "icpc", 7, -17.5);
 });
 
 test("node distance and on grid take effect at the direction key", () => {

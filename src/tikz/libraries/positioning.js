@@ -1,28 +1,32 @@
 import { parseDimension, roundPoint } from "../../engine/math.js";
 import { resolveImplicitTwoPartCoordinate } from "../../engine/coordinateComponents.js";
 import { parseOptions, stripOuterBraces, tikzBoolean } from "../../engine/options.js";
-import { POSITIONING_ANCHORS, positioningRegisterName } from "../positioningKeys.js";
+import {
+  POSITIONING_ANCHORS, appendLegacyPlacement, legacyDistanceComponent, legacyPositioningDirection, positioningRegisterName
+} from "../positioningKeys.js";
 
 export const tikzLibrary = {
   name: "positioning",
   status: "builtin",
-  implementedBy: "src/tikz/libraries/positioning.js; src/tikz/positioningKeys.js; src/engine/coordinateComponents.js; src/frontend/parser.js; src/engine/options.js; src/engine/evaluate.js",
+  implementedBy: "src/tikz/libraries/positioning.js; src/tikz/positioningKeys.js; src/engine/coordinateComponents.js; src/frontend/parser.js; src/engine/options.js; src/engine/evaluate.js; src/tikz/text.js:resolveMiniNodePosition",
   localSourceReviewed: "/usr/local/texlive/2025/texmf-dist/tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarypositioning.code.tex",
   localDoc: "/usr/local/texlive/2025/texmf-dist/doc/generic/pgf/pgfmanual-en-tikz-shapes.tex",
-  features: ["right/left/above/below=... of", "shape compass anchors", "base/mid left/right=... of", "node distance", "on grid centre placement", "legacy right of syntax"],
-  implements: ["right/left/above/below=... of", "shape compass anchors", "base/mid left/right=... of", "node distance", "on grid centre placement", "legacy right of syntax"],
+  features: ["right/left/above/below=... of", "shape compass anchors", "base/mid left/right=... of", "node distance", "on grid centre placement", "legacy right of syntax", "ordered legacy compass shifts"],
+  implements: ["right/left/above/below=... of", "shape compass anchors", "base/mid left/right=... of", "node distance", "on grid centre placement", "legacy right of syntax", "ordered legacy compass shifts"],
   notes: "Reviewed again on 2026-09-04 against tikzlibrarypositioning.code.tex and pgflibraryshapes.geometric.code.tex. Modern placement now follows PGF's exact reference-anchor + distance-vector - self-anchor equation. Paired diagonal distances remain unscaled; a single diagonal distance uses the source's sqrt(1/2) factor. Diamond north/south-east/west anchors use half of the corresponding outer half-extent, while circle and ellipse diagonal anchors follow their radial border. Normal rectangular positioning, base/mid text anchors, and on-grid center placement retain their existing semantics. The permanent drivers are positioning/diagonal-decision-flow.tex, positioning/diagonal-state-network.tex, positioning/diagonal-signal-chain.tex, and paths/custom-to-path-flowchart.tex. Arbitrary rotated asymmetric custom-shape placement and positioning against an explicitly named non-center coordinate remain partial."
 };
 
 tikzLibrary.notes += " Reviewed 2026-10-25: custom signal anchors use visible shape dimensions, preventing a second outer-separation expansion when applying the self anchor. Native signal anchor and 0.8cm gap probes are recorded in docs/qa/2026-10-25-scoped-fonts-failures.md.";
 tikzLibrary.notes += " Reviewed 2026-11-25 against tikzlibrarypositioning.code.tex and tikz.code.tex: explicit anchors and calculated coordinates are fixed targets even on grid. Placement follows source order, library defaults, mixed-unit basis vectors and sloped path frames. This supersedes the earlier explicit-anchor limitation; arbitrary asymmetric custom-shape borders are not certified. Browser, tikztosvg and native evidence: docs/qa/2026-11-25-native-positioning.md.";
 
+tikzLibrary.notes += " Reviewed 2026-12-15 against tikz.code.tex, pgfcorepoints.code.tex and tikzlibrarypositioning.code.tex: legacy compass shifts accumulate in source order using the final scalar node distance. The last target and anchor win independently of the modern positioning gap. KIT dependency graph and controls: docs/qa/2026-12-15-legacy-positioning.md.";
+
 export function resolvePositioningPoint(options, env, selfSize = { width: 0, height: 0 }, helpers) {
-  return resolveLegacyPositioning(options, env, helpers) || placeRelativeNode(options, env, selfSize, helpers, false);
+  return placeRelativeNode(options, env, selfSize, helpers, false);
 }
 
 export function resolveExplicitAtPositioningOffsetPoint(options, env, selfSize = { width: 0, height: 0 }, helpers) {
-  return resolveLegacyPositioningOffset(options, env, helpers) || placeRelativeNode(options, env, selfSize, helpers, true);
+  return placeRelativeNode(options, env, selfSize, helpers, true);
 }
 
 const ORIGIN = { x: 0, y: 0 };
@@ -42,6 +46,7 @@ export function positioningOfAnchor(options) {
   let active = null;
   for (const [key, value] of Object.entries(options)) {
     if (Object.hasOwn(POSITIONING_ANCHORS, key)) active = OF.test(value) ? "placement" : null;
+    else if (legacyPositioningDirection(key)) active = "placement";
     else if (key === "anchor" && active) active = "explicit";
   }
   return active;
@@ -51,7 +56,7 @@ export function positioningOverridesAt(options) {
   let overrides = false;
   for (const [key, value] of Object.entries(options)) {
     if (key === "at") overrides = false;
-    if (Object.hasOwn(POSITIONING_ANCHORS, key) && OF.test(value)) overrides = true;
+    if (legacyPositioningDirection(key) || (Object.hasOwn(POSITIONING_ANCHORS, key) && OF.test(value))) overrides = true;
   }
   return overrides;
 }
@@ -65,12 +70,26 @@ export function positioningShift(direction, value, env) {
 function placeRelativeNode(options, env, selfSize, helpers, explicitAt) {
   let nodeDistance = nodeDistanceSetting(env);
   let onGrid = tikzBoolean(env.pictureOptions?.["on grid"]);
-  let at, gap, selfAnchor;
+  let at, selfAnchor, legacy, localTransforms;
+  let gap = ORIGIN;
   for (const [key, value] of Object.entries(options || {})) {
     const register = positioningRegisterName(key);
     if (register === "on grid") onGrid = tikzBoolean(value);
     if (register === "node distance") nodeDistance = value;
     if (key === "anchor") selfAnchor = null; // The regular anchor pass applies this override.
+    // Each core shift sees only the linear transforms to its left. The
+    // library gap, in contrast, is installed by the node reset hook.
+    if (/^(?:[xy]?scale|rotate|[xy]slant|cm|(?:rotate|scale) around)$/.test(key)) {
+      (localTransforms ??= {})[key] = value;
+    }
+    const direction = legacyPositioningDirection(register);
+    if (direction) {
+      const step = helpers.positioningTransform(direction, env, options, localTransforms);
+      legacy = appendLegacyPlacement(legacy, step, value);
+      at = null;
+      selfAnchor = null;
+      continue;
+    }
     if (!Object.hasOwn(POSITIONING_ANCHORS, key)) continue;
     const of = OF.exec(String(value).trim());
     if (!of) {
@@ -91,6 +110,13 @@ function placeRelativeNode(options, env, selfSize, helpers, explicitAt) {
     at = explicitAt ? ORIGIN : { x: reference.point.x + refOffset.x, y: reference.point.y + refOffset.y };
     selfAnchor = centered ? null : spec.self;
     gap = helpers.positioningTransform(positioningShift(key, of[1].trim() || nodeDistance, env), env, options);
+  }
+  if (legacy) {
+    // A later library target can replace the center without cancelling the
+    // core moves. tikz@addtransform reads the radius only at placement time.
+    at ??= explicitAt ? ORIGIN : resolvePositioningReference(legacy.target, env, helpers)?.point;
+    const distance = parseDimension(legacyDistanceComponent(nodeDistance), env.variables);
+    gap = { x: gap.x + legacy.x * distance, y: gap.y + legacy.y * distance };
   }
   if (!at) return null;
   const offset = selfAnchor && !options.coordinate && options.shape !== "coordinate"
@@ -158,51 +184,6 @@ export function scalePositioningDistance(distance, env, helpers) {
     x: distance.x * scale,
     y: distance.y * scale
   };
-}
-
-function resolveLegacyPositioning(options, env, helpers) {
-  for (const [key, direction] of Object.entries(LEGACY_DIRECTIONS)) {
-    if (!Object.hasOwn(options, key)) continue;
-    const target = resolveReferencePoint(options[key], env, helpers);
-    if (!target) continue;
-    const distance = parseDimension(options["node distance"] || env.pictureOptions?.["node distance"] || 1, env.variables) * helpers.canvasLengthScale(env);
-    return roundPoint({
-      x: target.x + direction.x * distance * direction.factor,
-      y: target.y + direction.y * distance * direction.factor
-    });
-  }
-  return null;
-}
-
-function resolveLegacyPositioningOffset(options, env, helpers) {
-  for (const [key, direction] of Object.entries(LEGACY_DIRECTIONS)) {
-    if (!Object.hasOwn(options, key)) continue;
-    const distance =
-      parseDimension(options["node distance"] || env.pictureOptions?.["node distance"] || 1, env.variables) *
-      helpers.canvasLengthScale(env);
-    return roundPoint({
-      x: direction.x * distance * direction.factor,
-      y: direction.y * distance * direction.factor
-    });
-  }
-  return null;
-}
-
-const LEGACY_DIRECTIONS = {
-  "right of": { x: 1, y: 0, factor: 1 },
-  "left of": { x: -1, y: 0, factor: 1 },
-  "above of": { x: 0, y: 1, factor: 1 },
-  "below of": { x: 0, y: -1, factor: 1 },
-  "above right of": { x: 1, y: 1, factor: Math.SQRT1_2 },
-  "above left of": { x: -1, y: 1, factor: Math.SQRT1_2 },
-  "below right of": { x: 1, y: -1, factor: Math.SQRT1_2 },
-  "below left of": { x: -1, y: -1, factor: Math.SQRT1_2 }
-};
-
-function resolveReferencePoint(raw, env, helpers) {
-  const reference = resolvePositioningReference(raw, env, helpers);
-  if (reference) return reference.point;
-  return null;
 }
 
 function resolvePositioningReference(raw, env, helpers) {

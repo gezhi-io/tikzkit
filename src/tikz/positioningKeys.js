@@ -15,13 +15,40 @@ export const POSITIONING_ANCHORS = {
   "mid right": { self: "mid west", reference: "mid east", x: 1, y: 0, factor: 1 }
 };
 
+// The core "right of" family shares the eight compass vectors, but has
+// neither the library's base/mid variants nor its border anchors.
+const legacyVectors = new Map();
+for (const [name, { x, y, factor }] of Object.entries(POSITIONING_ANCHORS)) {
+  if (!/^(base|mid) /.test(name)) legacyVectors.set(name + " of", { x: x * factor, y: y * factor });
+}
+
+export function legacyPositioningDirection(key) {
+  return legacyVectors.get(key);
+}
+
+// tikz@of overwrites the center reference but appends a polar shift.
+// Keep the vector in radii until the final node distance is known.
+export function appendLegacyPlacement(previous, direction, target) {
+  return {
+    target,
+    x: (previous?.x ?? 0) + direction.x,
+    y: (previous?.y ?? 0) + direction.y
+  };
+}
+
+export function legacyDistanceComponent(value) {
+  const radius = String(value ?? "1cm").split("and", 1)[0].trim();
+  return /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(radius) ? radius + "pt" : radius;
+}
+
 export function normalizePositioningKey(key) {
   if (!key.startsWith("/tikz/") && !/\s{2,}/.test(key)) return key;
   const bare = key.replace(/^\/tikz\//, "").replace(/\s+/g, " ");
-  return Object.hasOwn(POSITIONING_ANCHORS, bare) || ["node distance", "on grid", "at", "anchor"].includes(bare) ? bare : key;
+  return Object.hasOwn(POSITIONING_ANCHORS, bare) || legacyPositioningDirection(bare) ||
+    ["node distance", "on grid", "at", "anchor"].includes(bare) ? bare : key;
 }
 
 export function positioningRegisterName(key) {
-  if (key === "node distance" || key === "on grid") return key;
-  return key.startsWith("tikzkit prior ") ? /^tikzkit prior (node distance|on grid) \d+$/.exec(key)?.[1] : null;
+  if (key.startsWith("tikzkit prior ")) key = key.slice(14).replace(/ \d+$/, "");
+  return key === "node distance" || key === "on grid" || legacyPositioningDirection(key) ? key : null;
 }

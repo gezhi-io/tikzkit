@@ -8,6 +8,7 @@ The [eight high-difference cases](qa/2026-12-08-high-difference-eight.md) compar
 with the original MacTeX PDFs and local tikztosvg, including two-pass overlays.
 These focused corrections do not certify a whole package.
 The [PGFPlots colorbar comparison](qa/2026-12-15-pgfplots-colorbar.md) covers parent anchors, shifts and 3D title clearance.
+The [legacy positioning comparison](qa/2026-12-15-legacy-positioning.md) checks cumulative node shifts and the KIT dependency graph.
 
 For CircuitikZ, see the [external current arrow comparison](qa/2026-12-10-current-annotations.md)
 for the lead selection, direction and label geometry of the supported bipoles.

@@ -1094,42 +1094,27 @@ function parseSpy(text) {
 }
 
 function parseNode(text, diagnostics = []) {
-  let index = "\\node".length;
-  const parsedOptions = parseOptionalOptions(text, index);
-  index = parsedOptions.end;
-  let options = parsedOptions.options;
+  const { options, end } = parseOptionalOptions(text, "\\node".length);
+  let index = skipWhitespace(text, end);
   let name = null;
   let at = null;
 
-  index = skipWhitespace(text, index);
-  if (text[index] === "(") {
-    const parsedName = extractBalanced(text, index, "(", ")");
-    name = parsedName?.content.trim() || null;
-    index = parsedName?.end || index;
-    const afterNameOptions = parseOptionalOptions(text, index);
-    mergeOptionOrder(options, afterNameOptions.options);
-    index = afterNameOptions.end;
-  }
-
-  index = skipWhitespace(text, index);
-  if (text.startsWith("at", index)) {
-    index = skipWhitespace(text, index + 2);
-    const coord = parseCoordinateArgument(text, index);
-    if (!coord) return unsupported("node", text, "Malformed node coordinate");
-    at = coord.content.trim();
-    // Lexical "at (...)" assigns the same target as [at={(...)}]. Its
-    // place among positioning keys matters even if the name comes between.
-    mergeOptionOrder(options, { at });
-    index = skipWhitespace(text, coord.end);
-  }
-
-  // TikZ keeps scanning optional node options and a node name after `at`.
-  // Both `at (...) [options] (name)` and `at (...) (name) [options]` are valid.
+  // Like tikz@@scan@fig, accept option groups, names and "at" in any
+  // order. A literal "at" writes the same target as the option key.
   while (true) {
     if (text[index] === "[") {
-      const afterCoordinateOptions = parseOptionalOptions(text, index);
-      mergeOptionOrder(options, afterCoordinateOptions.options);
-      index = skipWhitespace(text, afterCoordinateOptions.end);
+      const group = parseOptionalOptions(text, index);
+      if (group.end === index) return unsupported("node", text, "Malformed node options");
+      mergeOptionOrder(options, group.options);
+      index = skipWhitespace(text, group.end);
+      continue;
+    }
+    if (startsKeyword(text, index, "at")) {
+      const coord = parseCoordinateArgument(text, skipWhitespace(text, index + 2));
+      if (!coord) return unsupported("node", text, "Malformed node coordinate");
+      at = coord.content.trim();
+      mergeOptionOrder(options, { at });
+      index = skipWhitespace(text, coord.end);
       continue;
     }
     if (text[index] === "(") {

@@ -1,6 +1,8 @@
 import { TIKZ_FONT_FAMILY, TIKZ_HELVETICA_FONT_FAMILY, TIKZ_MONOSPACE_FONT_FAMILY, TIKZ_SANS_SERIF_FONT_FAMILY } from "./metrics.js";
 import { replaceExtensibleMathArrowsWithGlyphs } from "./mathArrows.js";
 import { preprocessTikzSource } from "../frontend/latex-shell.js";
+import { parseOptions } from "../engine/options.js";
+import { appendLegacyPlacement, legacyDistanceComponent, legacyPositioningDirection, positioningRegisterName } from "./positioningKeys.js";
 import { fontSpecFromSizeCommand } from "../tex/fontSpec.js";
 import { createMatrixPhantom, parseInlinePlotReferenceSample } from "./plotReferenceSamples.js";
 
@@ -2392,7 +2394,7 @@ function extractNestedMiniNodeStackGraphic(source) {
   if (!nodeSpecs.length) return null;
   if (nodeSpecs.length === 1 && !prefix) return null;
 
-  const defaultDistance = parseTikzGraphicDimension(pictureOptions["node distance"]) ?? 1;
+  const defaultDistance = parseTikzGraphicDimension(legacyDistanceComponent(pictureOptions["node distance"])) ?? 1;
   const positions = new Map();
   const boxes = [];
   for (const spec of nodeSpecs) {
@@ -2466,7 +2468,7 @@ function readMiniTikzNodeSpecAt(text, index) {
   if (text[cursor] === "[") {
     const read = readBalancedDelimited(text, cursor, "[", "]");
     if (!read) return null;
-    options = parseGraphicOptions(read.content);
+    options = parseOptions(read.content);
     cursor = read.end;
   }
 
@@ -2517,25 +2519,20 @@ function parseMiniNodeCoordinate(value) {
 }
 
 function resolveMiniNodePosition(spec, positions, defaultDistance) {
-  if (spec.at) return spec.at;
   const options = spec.options || {};
-  const distance = parseTikzGraphicDimension(options["node distance"]) ?? defaultDistance;
-  const relations = [
-    ["below right of", 1, -1],
-    ["below left of", -1, -1],
-    ["above right of", 1, 1],
-    ["above left of", -1, 1],
-    ["below of", 0, -1],
-    ["above of", 0, 1],
-    ["right of", 1, 0],
-    ["left of", -1, 0]
-  ];
-  for (const [key, dx, dy] of relations) {
-    const target = typeof options[key] === "string" ? options[key].trim() : "";
-    if (!target) continue;
-    const origin = positions.get(target) || { x: 0, y: 0 };
-    return { x: origin.x + dx * distance, y: origin.y + dy * distance };
+  const distance = options["node distance"] == null ? defaultDistance
+    : parseTikzGraphicDimension(legacyDistanceComponent(options["node distance"])) ?? defaultDistance;
+  let legacy;
+  for (const [key, target] of Object.entries(options)) {
+    const register = positioningRegisterName(key);
+    const direction = register && legacyPositioningDirection(register);
+    if (direction) legacy = appendLegacyPlacement(legacy, direction, target);
   }
+  if (legacy) {
+    const origin = spec.at || positions.get(legacy.target) || { x: 0, y: 0 };
+    return { x: origin.x + legacy.x * distance, y: origin.y + legacy.y * distance };
+  }
+  if (spec.at) return spec.at;
   const previous = [...positions.values()].at(-1);
   return previous ? { x: previous.x, y: previous.y - distance } : { x: 0, y: 0 };
 }

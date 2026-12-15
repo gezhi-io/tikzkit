@@ -1833,6 +1833,19 @@ test("normalizes nested TikZ node stacks as mini boxed graphics", () => {
   assert.deepEqual(graphic.boxes.map((box) => box.label), ["ROM", "RAM"]);
 });
 
+test("nested TikZ node stacks apply repeated legacy directions and the diagonal radius", () => {
+  const graphic = normalizeTikzText(String.raw`Memory \begin{tikzpicture}[node distance=2cm and 4cm]
+    \node (rom) at (1,2) {ROM};
+    \node [right of=rom,below of=rom,right of=rom] (ram) {RAM};
+    \node [above left of=ram] (cache) {Cache};
+    \node [right of=rom,below of=ram] (io) at (0,0) {IO};
+  \end{tikzpicture}`);
+  const [, ram, cache, io] = graphic.boxes;
+  assert.deepEqual([ram.x, ram.y], [5, 0]);
+  assert.ok(Math.hypot(cache.x - (5 - Math.SQRT2), cache.y - Math.SQRT2) < 1e-6);
+  assert.deepEqual([io.x, io.y], [2, -2]);
+});
+
 test("renders nested TikZ node stacks as mini boxed graphics", () => {
   const svg = renderSvg({
     items: [

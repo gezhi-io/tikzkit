@@ -11552,7 +11552,8 @@ function resolveExplicitAtPositioningOffset(options, env, selfSize = { width: 0,
   return resolveExplicitAtPositioningOffsetPoint(options, env, selfSize, positioningLibraryHelpers(diagnostics));
 }
 
-function positioningTransform(vector, env, options) {
+function positioningTransform(vector, env, options, localTransforms) {
+  if (localTransforms) vector = applyTransformVector(vector, coordinateLocalTransform(localTransforms, env));
   // TikZ resets the nontranslation part before the positioning shift unless
   // transform shape is active. A backend canvas transform still applies.
   return tikzBoolean(options["transform shape"]) ? applyCoordinateTransformVector(vector, env)
