@@ -324,3 +324,8 @@ texPackage.features.push("Measured standalone customlegend matrices with explici
 texPackage.registryImplementedByLatest += ";src/pgfplots/standaloneLegend.js:lowerStandalonePgfplotsCustomLegends;src/pgfplots/legendMatrix.js:layoutLineLegend;src/tex/ecRomanMetrics.js:ecRomanHeightPt";
 texPackage.localSourceReviewedLatest += "; pgfplots.code.tex:1095,1988,2007,3380,5843-6037 (legend images and cells); pgfmodulematrix.code.tex:431-458; tikz.code.tex:3883,4092; fontenc.sty:79-116, t1cmr.fd, ecrm1000.tfm (T1 Roman box heights)";
 texPackage.registryNoteSuffixLatest += " Standalone customlegend images and labels share measured PGFPlots matrix layout with axis legends, including grouped commas, explicit arrow styles and T1 Roman row heights. See docs/qa/2026-12-15-standalone-legend.md.";
+
+texPackage.features.push("Projected 3D title clearance for rotated and extra tick labels, and log tick intervals");
+texPackage.registryImplementedByLatest += ";src/pgfplots/axis3d.js:axis3DTickPlan/axis3DMaximumTickLabelExtent/axis3DLogTickInterval;src/tex/mathBox.js:glyph";
+texPackage.localSourceReviewedLatest += "; pgfplotsticks.code.tex:358-497,888-924,1610-1684,1936-2100,2221-2292; pgfplotscoordprocessing.code.tex:1951-1952,2256-2257; tikz.code.tex:3856-3888; pgfmoduleshapes.code.tex:888-960; fontmath.ltx:150,297 (3D tick boxes, log registers and math stars)";
+texPackage.registryNoteSuffixLatest += " Projected 3D titles and parent bounds include rotated and extra tick labels. Logarithmic grids and labels share PGF register-based steps. See docs/qa/2026-12-15-3d-tick-clearance.md.";

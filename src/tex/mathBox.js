@@ -223,11 +223,11 @@ function glyph(text, ctx, mathItalic, atom = "ord") {
   if (ctx.operatorName && text === ".")
     return glyph(text, { ...ctx, operatorName: false }, false, "punct");
   const codepoint = ctx.textFace ? text : unicode(text);
-  // fontmath.ltx maps \cdot and \circ to CMSY slots 01 and 0E.
-  // The original Type 1 outlines use periodcentered and openbullet, whose
-  // Unicode mappings differ from KaTeX's operator codepoints.
+  // fontmath.ltx maps a literal math * to the same CMSY slot 03 as \ast.
+  // Text and amsopn names above keep the taller OT1 asterisk. The Type 1
+  // outlines for \cdot and \circ use periodcentered and openbullet.
   const char = ctx.textFace ? codepoint
-    : ({ "\u22c5": "\u00b7", "\u2218": "\u25e6", "\u2225": "\u2016" })[codepoint] || codepoint;
+    : ({ "*": "\u2217", "\u22c5": "\u00b7", "\u2218": "\u25e6", "\u2225": "\u2016" })[codepoint] || codepoint;
   // fontmath.ltx's mathcal selects the symbols alphabet. Capitals keep
   // their ASCII slots in CMSY; they are not Unicode script characters in CMMI.
   // Non-capital variable slots need their own symbol mapping, not a roman

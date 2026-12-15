@@ -53,6 +53,12 @@ diagnostics. The first fresh PNG capture also matched those eight saved PNGs;
 repeat captures can vary slightly in stroke antialiasing. These are regression
 checks against the verified outputs, not a claim of identical pixels to MacTeX.
 
+On December 15 the [3D tick and math symbol changes](2026-12-15-3d-tick-clearance.md)
+were checked against these same eight inputs. All eight Chrome SVGs matched
+the accepted versions, with no diagnostics. One earlier capture of the semilog
+plot differed at 2,850 pixels; a repeat and the final 384 dpi capture matched
+all eight accepted PNGs. This compares browser runs, not Chrome against pdfTeX.
+
 ## Focused regression tests
 
 Run from the repository root. With local pdfLaTeX and PyMuPDF installed, the

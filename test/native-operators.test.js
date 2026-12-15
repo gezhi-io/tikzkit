@@ -14,6 +14,9 @@ for (const [tex, options, width, height, depth] of [
   [String.raw`\operatorname{f}x`, {}, 11.21526, 6.94444, 0],
   [String.raw`\operatorname{arg\,min} x`, {}, 39.77081, 6.67859, 1.94444],
   [String.raw`\operatorname{a-b*c:d/e.f}x`, {}, 58.43748, 7.5, 2.5],
+  ["a*b", {}, 19.0219, 6.94444, 0],
+  ["{1}^*", { fontSizePt: 7 }, 8.16672, 5.34416, 0],
+  ["\\text{*}", {}, 5.00002, 7.5, 0],
   [String.raw`\operatorname{rank}_k A`, {}, 33.83687, 6.94444, 1.49998],
   [String.raw`\operatorname{rank}^2_k A`, {}, 33.83687, 8.98335, 2.47217],
   [String.raw`\sin^2 x`, {}, 24.14583, 8.7175, 0],
@@ -33,6 +36,15 @@ for (const [tex, options, width, height, depth] of [
       assert.ok(Math.abs(box[key] - expected) < .001, `${key}: ${box[key]} != ${expected} TeX pt`);
   });
 }
+
+test("math stars use the symbol face while text and operator names keep the roman asterisk", () => {
+  for (const opts of [{}, { fontSizePt: 7 }, { mathVersion: "bold" }]) {
+    assert.deepEqual(layoutNativeMath("x^*", opts).items, layoutNativeMath("x^\\ast", opts).items);
+  }
+  for (const tex of ["\\text{*}", "\\operatorname{a*b}"]) {
+    assert.equal(layoutNativeMath(tex).items.find(g => g.text === "*")?.family, "TikZKitCMR10");
+  }
+});
 
 test("operator atoms retain roman nuclei, true minus signs and punct spacing", () => {
   const box = layoutNativeMath(String.raw`\operatorname{mod}(-5,3)`);

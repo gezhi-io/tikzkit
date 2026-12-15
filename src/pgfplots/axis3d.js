@@ -20,15 +20,17 @@ import {
   tickDistanceValues as axisTickDistanceValues
 } from "./ticks.js";
 import { parseDimension } from "../engine/math.js";
+import { pgfDimension, pgfFixedDivide, pgfFixedMultiply } from "../engine/pgf-fixed-point.js";
 import { parseOptions } from "../engine/options.js";
 import { shouldRenderAnyAxisGrid } from "./grid.js";
 import { isLogAxis } from "./ranges.js";
-import { axisLogBase, axisLogTickLabel } from "./logAxis.js";
+import { axisLogBase, axisLogTickLabel, nativeLogRegisterBase } from "./logAxis.js";
+import { surveyLogTransform } from "./surveyLog.js";
 import { pgfplotsPictureFontScale, pgfplotsRoleFontCommand } from "./fonts.js";
 import { pgfplotsCompatAtLeast, pgfplotsCompatLevel } from "./compat.js";
 import { parseTikzFontPatch } from "../tex/fontSpec.js";
 import { layoutNativeMath } from "../tex/mathBox.js";
-import { layoutNativeText, layoutNativeMixedText } from "../tex/textBox.js";
+import { layoutNativeTextRun } from "../tex/textBox.js";
 import { axisDescriptionPoint, axisTitlePlacement, renderAxisLabels } from "./labels.js";
 import {
   estimateFormulaBox,
@@ -62,16 +64,17 @@ function axis3DLineOnSurface(options, axis) {
 
 export function renderAxis3DBackground(axisOptions, ranges, geometry) {
   const commands = [];
+  const plan = axis3DTickPlan(axisOptions, ranges, geometry);
   // pgfplots@draw@axis visits the xy, yz and xz faces in this order.
   // Later grids can cover earlier box edges; flattening all grids into
   // one background layer incorrectly leaves every box edge black.
   for (const surface of ["z", "x", "y"]) {
     const pass = { ...axisOptions, "tikzkit 3d surface": surface };
-    commands.push(...renderAxis3DGrid(pass, ranges, geometry));
-    commands.push(...renderAxis3DTicks(pass, ranges, geometry).filter(command => command.startsWith("\\draw")));
+    commands.push(...renderAxis3DGrid(pass, ranges, geometry, plan));
+    commands.push(...renderAxis3DTicks(pass, ranges, geometry, plan).filter(command => command.startsWith("\\draw")));
     commands.push(...renderAxis3DBox(pass, ranges, geometry));
   }
-  commands.push(...renderAxis3DTicks(axisOptions, ranges, geometry).filter(command => !command.startsWith("\\draw")));
+  commands.push(...renderAxis3DTicks(axisOptions, ranges, geometry, plan).filter(command => !command.startsWith("\\draw")));
   return commands;
 }
 
@@ -86,12 +89,12 @@ export function renderAxis3DBoxForeground(axisOptions = {}, ranges, geometry) {
     .map((edge) => `\\draw[${style}] ${formatAxisPoint(edge.from)} -- ${formatAxisPoint(edge.to)};`);
 }
 
-export function renderAxis3DGrid(axisOptions = {}, ranges, geometry) {
+export function renderAxis3DGrid(axisOptions = {}, ranges, geometry, plan) {
   const background = axis3DBackgroundSides(axisOptions, ranges);
   const commands = [];
   if (shouldRenderAnyAxisGrid(axisOptions)) {
-    const ticks = axis3DTickValues(axisOptions, ranges, geometry);
-    const minorTicks = axis3DMinorTickValues(axisOptions, ranges, ticks);
+    const ticks = plan?.ticks ?? axis3DTickValues(axisOptions, ranges, geometry);
+    const minorTicks = plan?.minorTicks ?? axis3DMinorTickValues(axisOptions, ranges, ticks);
     const style = axis3DGridStyle(axisOptions);
     appendAxis3DGridLines(commands, style, geometry, ranges, background, minorTicks, axisOptions, true);
     appendAxis3DGridLines(commands, style, geometry, ranges, background, ticks, axisOptions, false);
@@ -124,134 +127,113 @@ function axis3DGridStyle(axisOptions = {}, axis = "") {
   ]);
 }
 
-export function renderAxis3DTicks(axisOptions, ranges, geometry) {
-  const commands = [];
-  const tickLength = parseDimension(String(axisOptions["major tick length"] || axisOptions.tickwidth || "0.15cm"), {});
-  const tickLabelStyle = (options, axis, anchor) => {
-    const style = axisTickLabelStyleOptions(options, axis);
-    const font = pgfplotsRoleFontCommand("tick", options, axis3DFontOption(options, axis, "tick"));
-    const innerSep = axisTickLabelInnerSep(options, axis) ?? defaultPerspectiveTickLabelInnerSep(options, axis);
-    return joinOptions([
-      "axis tick label",
-      "tikzkit native math, tikzkit tex node anchors, tikzkit layout bbox",
-      !options[`${axis}ticklabels`] && !options[`${axis}ticklabel`] ? "tikzkit math number" : "",
-      `anchor=${axisTickLabelAnchor(style, anchor, axis)}`,
-      axisTickLabelRotation(style),
-      axisTickLabelAlignment(style),
-      ...axisTickLabelPositionOptions(style),
-      `font=${font}`,
-      `inner sep=${innerSep}`,
-      axisTickLabelTextOption(style)
-    ]);
+// PGF draws ordinary and extra ticks in distinct scopes. Keep the scoped
+// font, rotation and anchor with each position so painting, title clearance
+// and the colorbar's parent bounds all use the same label geometry.
+function axis3DTickPlan(options, ranges, geometry) {
+  const layout = axis3DAnnotationLayout(options, ranges, geometry);
+  const ticks = axis3DTickValues(options, ranges, geometry);
+  const format = isLogAxis(options, "z") ? null : createScaledTickFormat(ticks.z, scaledTickOptions(options, "z"));
+  const precision = format ? scaledTickLabelPrecision(ticks.z, format) : undefined;
+  const labels = axis3DRenderedTickLabels(options, ticks, format, precision);
+  const ordinary = ["x", "y", "z"].map(axis =>
+    axis3DTickPass(options, axis, ticks[axis], labels[axis], layout[axis], geometry));
+  const extra = [];
+  appendExtraAxis3DTicks(extra, options, ranges, geometry, layout);
+  const minorTicks = axis3DMinorTickValues(options, ranges, ticks);
+  return { layout, ticks, minorTicks, ordinary, extra, zTickFormat: format };
+}
+
+function appendExtraAxis3DTicks(extra, axisOptions, ranges, geometry, layout) {
+  for (const axis of ["x", "y", "z"]) {
+    const options = extraAxisTickPassOptions(axisOptions, axis, [], ranges);
+    if (!options) continue;
+    const values = options["pgfplots extra tick values"];
+    const labels = axisRenderedTickLabels(options, axis, options[`${axis}ticklabels`], values,
+      axisTickNumberFormat(options, axis), options[`${axis}ticklabel`]);
+    extra.push(axis3DTickPass(options, axis, values, labels, layout[axis], geometry));
+  }
+}
+
+function axis3DTickPass(options, axis, values, labels, edge, geometry) {
+  const style = axisTickLabelStyleOptions(options, axis);
+  const length = parseDimension(String(options["major tick length"] || options.tickwidth || "0.15cm"), {});
+  const pass = {
+    options, axis, edge, style, length,
+    protrusion: axis3DTickProtrusion(options, axis, length),
+    shift: axisTickLabelShift(options, axis),
+    font: pgfplotsRoleFontCommand("tick", options, axis3DFontOption(options, axis, "tick")),
+    rotation: axis3DTickLabelRotationDegrees(style),
+    innerSep: axisTickLabelInnerSep(options, axis) ?? defaultPerspectiveTickLabelInnerSep(options, axis),
+    numeric: !options[`${axis}ticklabels`] && !options[`${axis}ticklabel`]
   };
-  const { x: resolvedXTicks, y: resolvedYTicks, z: resolvedZTicks } = axis3DTickValues(axisOptions, ranges, geometry);
-  const minorTicks = axis3DMinorTickValues(axisOptions, ranges, {
-    x: resolvedXTicks,
-    y: resolvedYTicks,
-    z: resolvedZTicks
+  pass.entries = values.map((value, index) => {
+    const base = axis3DTickPoint(geometry, edge, axis, value);
+    const text = labels[index] ?? "";
+    const placement = text === "" ? null : axis3DTickLabelPlacement(pass, base, text);
+    return { value, base, text, placement };
   });
-  const zLog = isLogAxis(axisOptions, "z");
-  const zTickFormat = zLog ? null : createScaledTickFormat(resolvedZTicks, scaledTickOptions(axisOptions, "z"));
-  const zTickPrecision = zTickFormat ? scaledTickLabelPrecision(resolvedZTicks, zTickFormat) : undefined;
-  const labels = axis3DRenderedTickLabels(
-    axisOptions,
-    { x: resolvedXTicks, y: resolvedYTicks, z: resolvedZTicks },
-    zTickFormat,
-    zTickPrecision
-  );
-  const layout = axis3DAnnotationLayout(axisOptions, ranges, geometry);
-  const oppositeTickAxes = Object.fromEntries(["x", "y", "z"].map((axis) => [axis, shouldRenderOpposite3DTicks(axisOptions, axis)]));
-  const boxTickEdges = Object.values(oppositeTickAxes).some(Boolean) ? axis3DBoxTickEdges(axisOptions, ranges, geometry) : {};
+  return pass;
+}
+
+function axis3DTickPoint(geometry, edge, axis, value) {
+  return geometry.mapPoint3d({ x: edge.x, y: edge.y, z: edge.z, [axis]: value });
+}
+
+function axis3DTickLabelCommand(pass, text, placement) {
+  const { style, font, innerSep, numeric } = pass;
+  const options = joinOptions([
+    "axis tick label",
+    "tikzkit native math, tikzkit tex node anchors, tikzkit layout bbox",
+    numeric ? "tikzkit math number" : "",
+    `anchor=${placement.anchor}`,
+    axisTickLabelRotation(style),
+    axisTickLabelAlignment(style),
+    ...axisTickLabelPositionOptions(style),
+    `font=${font}`,
+    `inner sep=${innerSep}`,
+    axisTickLabelTextOption(style)
+  ]);
+  return `\\node[${options}] at ${formatAxisPoint(placement.point)} {${text}};`;
+}
+
+export function renderAxis3DTicks(axisOptions, ranges, geometry, plan = axis3DTickPlan(axisOptions, ranges, geometry)) {
+  const commands = [];
+  const { layout, ordinary, extra, minorTicks, zTickFormat } = plan;
+  const boxTickEdges = ordinary.some(({ axis }) => shouldRenderOpposite3DTicks(axisOptions, axis))
+    ? axis3DBoxTickEdges(axisOptions, ranges, geometry) : {};
+  const appendStrokes = (options, axis, value, base, style, length) => {
+    const edge = layout[axis];
+    commands.push(...axis3DEdgeTickCommands(options, axis, base, edge, style, length));
+    if (shouldRenderOpposite3DTicks(options, axis)) {
+      commands.push(...additionalBoxTickCommands(options, axis, value, edge, boxTickEdges[axis], geometry, style, length));
+    }
+  };
   const minorTickLength = parseDimension(String(axisOptions["minor tick length"] || axisOptions.subtickwidth || "0.1cm"), {});
   for (const [axis, values] of Object.entries(minorTicks)) {
+    const style = axis3DTickStyle(axisOptions, axis, "minor");
     for (const value of values) {
-      const edge = layout[axis];
-      const coordinate = axis === "x"
-        ? { x: value, y: edge.y, z: edge.z }
-        : axis === "y"
-          ? { x: edge.x, y: value, z: edge.z }
-          : { x: edge.x, y: edge.y, z: value };
-      const base = geometry.mapPoint3d(coordinate);
-      const minorStyle = "axis minor tick, gray, line width=0.2pt";
-      commands.push(...axis3DEdgeTickCommands(axisOptions, axis, base, edge, minorStyle, minorTickLength));
-      if (oppositeTickAxes[axis]) {
-        commands.push(...additionalBoxTickCommands(axisOptions, axis, value, layout[axis], boxTickEdges[axis], geometry, minorStyle, minorTickLength));
-      }
+      appendStrokes(axisOptions, axis, value, axis3DTickPoint(geometry, layout[axis], axis, value), style, minorTickLength);
     }
   }
-  for (const [index, x] of resolvedXTicks.entries()) {
-    const tickStyle = axis3DTickStyle(axisOptions, "x");
-    const base = geometry.mapPoint3d({ x, y: layout.x.y, z: layout.x.z });
-    commands.push(...axis3DEdgeTickCommands(axisOptions, "x", base, layout.x, tickStyle, tickLength));
-    if (oppositeTickAxes.x) commands.push(...additionalBoxTickCommands(axisOptions, "x", x, layout.x, boxTickEdges.x, geometry, tickStyle, tickLength));
-    if (labels.x[index] !== "") {
-      const placement = axis3DTickLabelPlacement(axisOptions, "x", layout.x, base, labels.x[index], tickLength);
-      commands.push(`\\node[${tickLabelStyle(axisOptions, "x", placement.anchor)}] at ${formatAxisPoint(placement.point)} {${labels.x[index]}};`);
+  const appendPass = pass => {
+    const { axis, length } = pass;
+    const surface = axisOptions["tikzkit 3d surface"];
+    const options = surface ? { ...pass.options, "tikzkit 3d surface": surface } : pass.options;
+    const style = axis3DTickStyle(options, axis);
+    for (const { value, base, text, placement } of pass.entries) {
+      appendStrokes(options, axis, value, base, style, length);
+      if (placement) commands.push(axis3DTickLabelCommand(pass, text, placement));
     }
-  }
-  for (const [index, y] of resolvedYTicks.entries()) {
-    const tickStyle = axis3DTickStyle(axisOptions, "y");
-    const base = geometry.mapPoint3d({ x: layout.y.x, y, z: layout.y.z });
-    commands.push(...axis3DEdgeTickCommands(axisOptions, "y", base, layout.y, tickStyle, tickLength));
-    if (oppositeTickAxes.y) commands.push(...additionalBoxTickCommands(axisOptions, "y", y, layout.y, boxTickEdges.y, geometry, tickStyle, tickLength));
-    if (labels.y[index] !== "") {
-      const placement = axis3DTickLabelPlacement(axisOptions, "y", layout.y, base, labels.y[index], tickLength);
-      commands.push(`\\node[${tickLabelStyle(axisOptions, "y", placement.anchor)}] at ${formatAxisPoint(placement.point)} {${labels.y[index]}};`);
-    }
-  }
-  for (const [index, z] of resolvedZTicks.entries()) {
-    const tickStyle = axis3DTickStyle(axisOptions, "z");
-    const base = geometry.mapPoint3d({ x: layout.z.x, y: layout.z.y, z });
-    commands.push(...axis3DEdgeTickCommands(axisOptions, "z", base, layout.z, tickStyle, tickLength));
-    if (oppositeTickAxes.z) commands.push(...additionalBoxTickCommands(axisOptions, "z", z, layout.z, boxTickEdges.z, geometry, tickStyle, tickLength));
-    if (labels.z[index] !== "") {
-      const placement = axis3DTickLabelPlacement(axisOptions, "z", layout.z, base, labels.z[index], tickLength);
-      commands.push(`\\node[${tickLabelStyle(axisOptions, "z", placement.anchor)}] at ${formatAxisPoint(placement.point)} {${labels.z[index]}};`);
-    }
-  }
+  };
+  ordinary.forEach(appendPass);
   if (zTickFormat?.scaled) {
     const text = `$${zTickFormat.scaleLabel}$`;
     const placement = axis3DTickScaleLabelPlacement(axisOptions, layout.z, text);
     commands.push(`\\node[axis tick scale label, tikzkit native math, tikzkit tex node anchors, tikzkit layout bbox, anchor=center, font=${placement.font}, inner sep=0pt] at ${formatAxisPoint(placement.point)} {${text}};`);
   }
-  appendExtraAxis3DTicks(commands, axisOptions, ranges, geometry, layout, boxTickEdges, tickLabelStyle);
+  extra.forEach(appendPass);
   return dedupeAdjacentCommands(commands.filter(Boolean));
-}
-
-function appendExtraAxis3DTicks(commands, axisOptions, ranges, geometry, layout, boxTickEdges, tickLabelStyle) {
-  for (const axis of ["x", "y", "z"]) {
-    const pass = extraAxisTickPassOptions(axisOptions, axis, [], ranges);
-    if (!pass) continue;
-    const values = pass["pgfplots extra tick values"] || [];
-    const labels = axisRenderedTickLabels(
-      pass,
-      axis,
-      pass[`${axis}ticklabels`],
-      values,
-      axisTickNumberFormat(pass, axis),
-      pass[`${axis}ticklabel`]
-    );
-    const edge = layout[axis];
-    const tickLength = parseDimension(String(pass["major tick length"] || pass.tickwidth || "0.15cm"), {});
-    const tickStyle = axis3DTickStyle(pass, axis);
-    const opposite = shouldRenderOpposite3DTicks(pass, axis);
-    for (const [index, value] of values.entries()) {
-      const coordinate = axis === "x"
-        ? { x: value, y: edge.y, z: edge.z }
-        : axis === "y"
-          ? { x: edge.x, y: value, z: edge.z }
-          : { x: edge.x, y: edge.y, z: value };
-      const base = geometry.mapPoint3d(coordinate);
-      commands.push(...axis3DEdgeTickCommands(pass, axis, base, edge, tickStyle, tickLength));
-      if (opposite) {
-        commands.push(...additionalBoxTickCommands(pass, axis, value, edge, boxTickEdges[axis], geometry, tickStyle, tickLength));
-      }
-      if (labels[index] !== "") {
-        const placement = axis3DTickLabelPlacement(pass, axis, edge, base, labels[index], tickLength);
-        commands.push(`\\node[${tickLabelStyle(pass, axis, placement.anchor)}] at ${formatAxisPoint(placement.point)} {${labels[index]}};`);
-      }
-    }
-  }
 }
 
 function axis3DTickStyle(axisOptions = {}, axis = "x", kind = "major") {
@@ -329,20 +311,38 @@ function axis3DTickPlacementTolerance(options, axis, span, length) {
   return length > 0 ? Math.abs(span) * cm / length : 1e-10;
 }
 
+function axis3DLogTickInterval(registerBase, min, max, desired) {
+  // pgfplotscoordprocessing uses ln registers but prints powers of ten by
+  // default. Selecting a basis explicitly makes both conversions identities.
+  const transform = surveyLogTransform(registerBase);
+  const unit = registerBase === Math.E ? pgfDimension(2.3025851) : 1;
+  const scale = registerBase === Math.E ? pgfDimension(.434294) : 1;
+  const lower = pgfDimension(transform(min));
+  const upper = pgfDimension(transform(max)) + pgfDimension(.001);
+  const span = upper - lower;
+  const low = pgfFixedMultiply(lower, scale);
+  const raw = pgfFixedMultiply(pgfFixedDivide(span, desired - 1), scale);
+  let step = Math.max(1, Math.floor(raw));
+  // pgfplotsticks subtracts one even for exact negative integers. The
+  // subsequent half-stride comparison is in registers, not display powers.
+  const correction = low < 0 ? 1 : 0;
+  let seed = Math.trunc(low) - correction;
+  if (step > 1 && 2 * (lower - seed * unit) < step * unit) seed++;
+  if (upper < (seed + 2 * step) * unit) {
+    // A short range retries with the linear 1/2/5 rule in display powers.
+    const intervals = desired > 3 ? desired - 2 : desired - 1;
+    step = niceAxis3DTickStep(pgfFixedDivide(pgfFixedMultiply(span, scale), intervals));
+    seed = (Math.trunc(pgfFixedDivide(low, step)) - correction) * step;
+  }
+  return { seed, step };
+}
+
 function automaticLogAxis3DTickValues(axisOptions, axis, min, max, count, length) {
   const base = axisLogBase(axisOptions, axis);
-  if (!Number.isFinite(min) || !Number.isFinite(max) || min <= 0 || max <= 0 || min > max) return [];
+  if (!Number.isFinite(min) || !Number.isFinite(max) || min <= 0 || min >= max) return [];
   const low = Math.log(min) / Math.log(base), high = Math.log(max) / Math.log(base);
-  const desired = Math.max(3, count);
-  let step = Math.max(1, Math.floor((high - low) / (desired - 1)));
-  let seed = Math.floor(low);
-  if (step > 1 && 2 * (low - seed) < step) seed += 1;
-  // pgfplotsticks retries short log ranges with fractional exponents. This
-  // is not a forced full decade, and these ticks have no automatic minors.
-  if (high + .001 / Math.log(base) < seed + 2 * step) {
-    step = majorAxis3DTickStep(low, high, desired > 3 ? desired - 1 : desired);
-    seed = Math.floor(low / step) * step;
-  }
+  const { seed, step } = axis3DLogTickInterval(nativeLogRegisterBase(axisOptions, axis), min, max, Math.max(2, count));
+  if (!Number.isFinite(seed) || !(step > 0)) return [];
   const tolerance = axis3DTickPlacementTolerance(axisOptions, axis, high - low, length);
   const values = [];
   for (let i = 0; i < 200; i += 1) {
@@ -424,8 +424,10 @@ function majorAxis3DTickValues(min, max, maxTicks = 5, tolerance = 0) {
 }
 
 function majorAxis3DTickStep(min, max, maxTicks) {
-  const span = max - min;
-  const rawStep = Math.abs(span) / Math.max(1, maxTicks - 1);
+  return niceAxis3DTickStep(Math.abs(max - min) / Math.max(1, maxTicks - 1));
+}
+
+function niceAxis3DTickStep(rawStep) {
   const exponent = Math.floor(Math.log10(rawStep));
   const base = 10 ** exponent;
   const fraction = rawStep / base;
@@ -439,7 +441,7 @@ function axis3DAutoMajorTickCount(axisOptions = {}, axis, ranges = {}, geometry 
   const projectedLength = axis3DProjectedAxisLength(axis, ranges, geometry);
   if (projectedLength > 0) {
     const spacing = axis3DMaxSpaceBetweenTicks(axisOptions);
-    const minimum = axis3DMinimumTickCount(axisOptions);
+    const minimum = axis3DMinimumTickCount(axisOptions, axis);
     return Math.max(minimum, Math.floor(projectedLength / spacing) + 1);
   }
   if (axis === "z") return axisAutoMajorTickCount("y", geometry, 6);
@@ -453,8 +455,9 @@ function axis3DMaxSpaceBetweenTicks(axisOptions = {}) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : parseDimension("35pt", {});
 }
 
-function axis3DMinimumTickCount(axisOptions = {}) {
-  const parsed = Math.floor(Number(axisOptions["try min ticks"]));
+function axis3DMinimumTickCount(axisOptions = {}, axis) {
+  const key = axis && isLogAxis(axisOptions, axis) ? "try min ticks log" : "try min ticks";
+  const parsed = Math.floor(Number(axisOptions[key]));
   // PGFPlots applies `every 3d description` after the generic axis
   // defaults. That style lowers `try min ticks` from four to three so
   // compact projected axes do not become crowded with labels.
@@ -631,13 +634,7 @@ function sameAxis3DEdge(axis, first, second) {
 
 function boxTickCommands(axisOptions, axis, value, edge, geometry, style, length) {
   if (!edge) return [];
-  const coordinate = axis === "x"
-    ? { x: value, y: edge.y, z: edge.z }
-    : axis === "y"
-      ? { x: edge.x, y: value, z: edge.z }
-      : { x: edge.x, y: edge.y, z: value };
-  const base = geometry.mapPoint3d(coordinate);
-  return axis3DEdgeTickCommands(axisOptions, axis, base, edge, style, length);
+  return axis3DEdgeTickCommands(axisOptions, axis, axis3DTickPoint(geometry, edge, axis, value), edge, style, length);
 }
 
 function axis3DAnnotationLayout(axisOptions, ranges, geometry) {
@@ -764,35 +761,16 @@ function axis3DEdgeTickCommands(axisOptions, axis, base, edge, style, length) {
   });
 }
 
-function axis3DTickLabelPlacement(axisOptions, axis, edge, base, text, tickLength) {
-  const style = axisTickLabelStyleOptions(axisOptions, axis);
-  const fallbackAnchor = axisTickAnnotationAnchor(axisOptions, axis, edge.normal);
-  const explicitAnchor = explicitAxis3DAnchor(style);
-  const protrusion = axis3DTickProtrusion(axisOptions, axis, tickLength);
-  const at = offsetAlongNormal(offsetAlongNormal(base, edge.tickNormal || edge.normal, protrusion),
-    edge.normal, axisTickLabelShift(axisOptions, axis));
-  if (explicitAnchor) {
-    return {
-      anchor: axisTickLabelAnchor(style, fallbackAnchor, axis),
-      point: at
-    };
+function axis3DTickLabelPlacement(pass, base, text) {
+  const { options, axis, edge, style, protrusion, shift, font, rotation, innerSep, numeric } = pass;
+  const at = offsetAlongNormal(offsetAlongNormal(base, edge.tickNormal || edge.normal, protrusion), edge.normal, shift);
+  if (explicitAxis3DAnchor(style)) {
+    const fallback = axisTickAnnotationAnchor(options, axis, edge.normal);
+    return { anchor: axisTickLabelAnchor(style, fallback, axis), point: at, at };
   }
-
-  const font = pgfplotsRoleFontCommand("tick", axisOptions, axis3DFontOption(axisOptions, axis, "tick"));
-  const innerSep = axisTickLabelInnerSep(axisOptions, axis) ?? defaultPerspectiveTickLabelInnerSep(axisOptions, axis);
-  const rotation = axis3DTickLabelRotationDegrees(style);
   return {
-    anchor: "center",
-    point: axis3DNearTickLabelCenter(
-      at,
-      edge,
-      edge.normal,
-      text,
-      font,
-      rotation,
-      innerSep,
-      true
-    )
+    anchor: "center", at,
+    point: axis3DNearTickLabelCenter(at, edge, edge.normal, text, font, rotation, innerSep, numeric)
   };
 }
 
@@ -867,11 +845,11 @@ function dedupeAdjacentCommands(commands) {
 
 export function renderAxisLabels3D(axisOptions, ranges, geometry) {
   const commands = [];
-  const layout = axis3DAnnotationLayout(axisOptions, ranges, geometry);
+  const plan = axis3DTickPlan(axisOptions, ranges, geometry);
   for (const axis of ["x", "y", "z"]) {
     const text = axisOptions[`${axis}label`];
     if (!text) continue;
-    const placement = axis3DAxisLabelPlacement(axisOptions, axis, text, ranges, geometry, layout);
+    const placement = axis3DAxisLabelPlacement(axisOptions, axis, text, geometry, plan.layout[axis], axis3DMaximumTickLabelExtent(plan, axis));
     commands.push(axis3DAxisLabelCommand(text, placement));
   }
   if (axisOptions.title) {
@@ -905,8 +883,7 @@ function axis3DAxisLabelCommand(text, placement) {
   ])}] at ${formatAxisPoint(placement.point)} {${text}};`;
 }
 
-function axis3DAxisLabelPlacement(axisOptions, axis, text, ranges, geometry, layout = axis3DAnnotationLayout(axisOptions, ranges, geometry)) {
-  const edge = layout[axis];
+function axis3DAxisLabelPlacement(axisOptions, axis, text, geometry, edge, tickExtent) {
   const style = axis3DLabelStyleOptions(axisOptions, axis);
   const font = roleFontOption("axisLabel", axisOptions, style.font ||
     axisOptions[`${axis} label font`] || axisOptions["axis label font"]);
@@ -914,7 +891,6 @@ function axis3DAxisLabelPlacement(axisOptions, axis, text, ranges, geometry, lay
   const innerSep = style["inner sep"] ?? ".3333em";
   const explicitAnchor = explicitAxis3DAnchor(style);
 
-  const tickExtent = axis3DMaximumTickLabelExtent(axisOptions, axis, ranges, geometry, edge);
   let at = axisDescriptionPoint(style.at, geometry) ||
     offsetAlongNormal(pointAlongProjectedEdge(edge, 0.5), edge.normal, tickExtent + axis3DLabelShift(axisOptions, axis));
   at = offsetPoint(at, axis3DStyleShift(style.xshift), axis3DStyleShift(style.yshift));
@@ -931,56 +907,31 @@ function axis3DAxisLabelPlacement(axisOptions, axis, text, ranges, geometry, lay
   };
 }
 
-function axis3DMaximumTickLabelExtent(axisOptions, axis, ranges, geometry, edge) {
-  const ticks = axis3DTickValues(axisOptions, ranges, geometry);
-  const zLog = isLogAxis(axisOptions, "z");
-  const zTickFormat = zLog ? null : createScaledTickFormat(ticks.z, scaledTickOptions(axisOptions, "z"));
-  const zTickPrecision = zTickFormat ? scaledTickLabelPrecision(ticks.z, zTickFormat) : undefined;
-  const labels = axis3DRenderedTickLabels(axisOptions, ticks, zTickFormat, zTickPrecision);
-  const tickLength = parseDimension(String(axisOptions["major tick length"] || axisOptions.tickwidth || "0.15cm"), {});
-  const style = axisTickLabelStyleOptions(axisOptions, axis);
-  const font = pgfplotsRoleFontCommand("tick", axisOptions, axis3DFontOption(axisOptions, axis, "tick"));
-  const innerSep = axisTickLabelInnerSep(axisOptions, axis) ?? defaultPerspectiveTickLabelInnerSep(axisOptions, axis);
-  const rotation = axis3DTickLabelRotationDegrees(style);
+function axis3DMaximumTickLabelExtent(plan, axis, bounds) {
   let extent = 0;
-
-  for (const [index, value] of (ticks[axis] || []).entries()) {
-    const label = labels[axis][index] ?? "";
-    if (label === "") continue;
-    const coordinate = axis === "x"
-      ? { x: value, y: edge.y, z: edge.z }
-      : axis === "y"
-        ? { x: edge.x, y: value, z: edge.z }
-        : { x: edge.x, y: edge.y, z: value };
-    const base = geometry.mapPoint3d(coordinate);
-    const placement = axis3DTickLabelPlacement(axisOptions, axis, edge, base, label, tickLength);
-    extent = Math.max(
-      extent,
-      axis3DTextNodeOutwardExtent(
-        placement.point,
-        label,
-        font,
-        placement.anchor,
-        rotation,
-        innerSep,
-        // PGF measures the hbox from its at-coordinate, then adds the full
-        // scalar tick protrusion, not its dot product with the outer normal.
-        offsetAlongNormal(base, edge.tickNormal || edge.normal, axis3DTickProtrusion(axisOptions, axis, tickLength)),
-        edge.normal
-      ) + axis3DTickProtrusion(axisOptions, axis, tickLength)
-    );
+  let shift = 0;
+  for (const pass of [...plan.ordinary, ...plan.extra]) {
+    if (pass.axis !== axis || !pass.entries.length) continue;
+    const { font, innerSep, rotation, numeric, edge: { normal } } = pass;
+    for (const { placement, text } of pass.entries) {
+      if (!placement) continue;
+      const { point, anchor, at } = placement;
+      const box = axis3DTextNodeBounds(point, text, font, anchor, rotation, innerSep, numeric);
+      if (bounds) includeBounds(bounds, box);
+      // pgfplotsticks uses a corner of the picture-aligned bounding box,
+      // not a corner of the rotated rectangle. They differ on oblique axes.
+      const corner = {
+        x: normal.x > 0 ? box.maxX : box.minX,
+        y: normal.y > 0 ? box.maxY : box.minY
+      };
+      extent = Math.max(extent, dot2({ x: corner.x - at.x, y: corner.y - at.y }, normal));
+    }
+    // maxtickdimen@finish runs at the end of each pass without resetting
+    // either register between ordinary and extra ticks on the same axis.
+    shift += pass.protrusion + pass.shift;
+    extent += shift;
   }
   return extent;
-}
-
-function axis3DTextNodeOutwardExtent(at, text, fontCommand, anchor, rotation, innerSep, origin, outward) {
-  const geometry = axis3DTextNodeGeometry(at, text, fontCommand, anchor, rotation, innerSep, true);
-  const radians = (Number(rotation) || 0) * Math.PI / 180;
-  const localX = { x: Math.cos(radians), y: Math.sin(radians) };
-  const localY = { x: -Math.sin(radians), y: Math.cos(radians) };
-  const halfExtent = Math.abs(dot2(outward, localX)) * geometry.size.width / 2
-    + Math.abs(dot2(outward, localY)) * geometry.size.height / 2;
-  return Math.max(0, dot2({ x: geometry.center.x - origin.x, y: geometry.center.y - origin.y }, outward) + halfExtent);
 }
 
 function axis3DLabelStyleOptions(axisOptions = {}, axis) {
@@ -1259,75 +1210,8 @@ export function axis3DParentBounds(axisOptions = {}, ranges = {}, geometry = {})
     minY: projected.minY - halfStroke,
     maxY: projected.maxY + halfStroke
   };
-  const layout = axis3DAnnotationLayout(axisOptions, ranges, geometry);
-  const ticks = axis3DTickValues(axisOptions, ranges, geometry);
-  const tickLength = parseDimension(String(axisOptions["major tick length"] || axisOptions.tickwidth || "0.15cm"), {});
-  const zLog = isLogAxis(axisOptions, "z");
-  const zTickFormat = zLog ? null : createScaledTickFormat(ticks.z, scaledTickOptions(axisOptions, "z"));
-  const zTickPrecision = zTickFormat ? scaledTickLabelPrecision(ticks.z, zTickFormat) : undefined;
-  const labels = axis3DRenderedTickLabels(axisOptions, ticks, zTickFormat, zTickPrecision);
-
-  for (const axis of ["x", "y", "z"]) {
-    const style = axisTickLabelStyleOptions(axisOptions, axis);
-    const font = pgfplotsRoleFontCommand("tick", axisOptions, axis3DFontOption(axisOptions, axis, "tick"));
-    const innerSep = axisTickLabelInnerSep(axisOptions, axis) ?? defaultPerspectiveTickLabelInnerSep(axisOptions, axis);
-    const rotation = axis3DTickLabelRotationDegrees(style);
-    for (const [index, value] of (ticks[axis] || []).entries()) {
-      const coordinate = axis === "x"
-        ? { x: value, y: layout.x.y, z: layout.x.z }
-        : axis === "y"
-          ? { x: layout.y.x, y: value, z: layout.y.z }
-          : { x: layout.z.x, y: layout.z.y, z: value };
-      const text = labels[axis][index] ?? "";
-      if (text === "") continue;
-      const placement = axis3DTickLabelPlacement(
-        axisOptions,
-        axis,
-        layout[axis],
-        geometry.mapPoint3d(coordinate),
-        text,
-        tickLength
-      );
-      includeBounds(bounds, axis3DTextNodeBounds(placement.point, text, font, placement.anchor, rotation, innerSep, true));
-    }
-  }
-
-  for (const axis of ["x", "y", "z"]) {
-    const pass = extraAxisTickPassOptions(axisOptions, axis, [], ranges);
-    if (!pass) continue;
-    const values = pass["pgfplots extra tick values"] || [];
-    const labels = axisRenderedTickLabels(
-      pass,
-      axis,
-      pass[`${axis}ticklabels`],
-      values,
-      axisTickNumberFormat(pass, axis),
-      pass[`${axis}ticklabel`]
-    );
-    const style = axisTickLabelStyleOptions(pass, axis);
-    const font = pgfplotsRoleFontCommand("tick", pass, axis3DFontOption(pass, axis, "tick"));
-    const innerSep = axisTickLabelInnerSep(pass, axis) ?? defaultPerspectiveTickLabelInnerSep(pass, axis);
-    const rotation = axis3DTickLabelRotationDegrees(style);
-    const extraTickLength = parseDimension(String(pass["major tick length"] || pass.tickwidth || "0.15cm"), {});
-    for (const [index, value] of values.entries()) {
-      const coordinate = axis === "x"
-        ? { x: value, y: layout.x.y, z: layout.x.z }
-        : axis === "y"
-          ? { x: layout.y.x, y: value, z: layout.y.z }
-          : { x: layout.z.x, y: layout.z.y, z: value };
-      const text = labels[index] ?? "";
-      if (text === "") continue;
-      const placement = axis3DTickLabelPlacement(
-        pass,
-        axis,
-        layout[axis],
-        geometry.mapPoint3d(coordinate),
-        text,
-        extraTickLength
-      );
-      includeBounds(bounds, axis3DTextNodeBounds(placement.point, text, font, placement.anchor, rotation, innerSep, true));
-    }
-  }
+  const plan = axis3DTickPlan(axisOptions, ranges, geometry);
+  const { layout, zTickFormat } = plan;
 
   if (zTickFormat?.scaled) {
     const text = `$${zTickFormat.scaleLabel}$`;
@@ -1343,9 +1227,10 @@ export function axis3DParentBounds(axisOptions = {}, ranges = {}, geometry = {})
   }
 
   for (const axis of ["x", "y", "z"]) {
+    const extent = axis3DMaximumTickLabelExtent(plan, axis, bounds);
     const text = axisOptions[`${axis}label`];
     if (!text) continue;
-    const placement = axis3DAxisLabelPlacement(axisOptions, axis, text, ranges, geometry, layout);
+    const placement = axis3DAxisLabelPlacement(axisOptions, axis, text, geometry, layout[axis], extent);
     includeBounds(bounds, axis3DTextNodeBounds(
       placement.point,
       text,
@@ -1417,10 +1302,10 @@ function axis3DTextNodeSize(text, fontCommand, innerSep, numeric = false) {
     ? layoutNativeMath(math?.tex ?? String(text).replaceAll("\u2212", "-"), {
       fontSizePt, mathVersion: patch.mathVersion, preferNativeMath: true
     })
-    : layoutNativeMixedText(text, patch) || layoutNativeText(text, patch);
-  // TFM hboxes have no fitted minimum height or width padding. Resolve em/ex
-  // against the selected font, but keep physical pt/cm separation unchanged.
-  const sep = parseDimension(String(innerSep ?? "0pt"), {}, { font: { ...patch, sizePt: fontSizePt } });
+    : layoutNativeTextRun({ raw: text, text }, patch);
+  // TikZ applies 'font' inside the text hbox, not to the surrounding shape.
+  // Resolve the padding in the same outer font as the emitted node.
+  const sep = parseDimension(String(innerSep ?? "0pt"), {});
   if (native) return {
     width: native.width * 2.54 / 72.27 + 2 * sep,
     height: (native.height + native.depth) * 2.54 / 72.27 + 2 * sep
