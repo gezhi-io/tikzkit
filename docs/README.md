@@ -2,8 +2,8 @@
 
 Start with a [first render](getting-started.md) or pick a
 [working diagram](examples.md#starter-gallery) and change a parameter.
-All six standalone examples work with npm `1.0.0`. The two personal library
-examples need a repository checkout.
+The six standalone examples work with npm `1.0.0` or newer. The two personal
+library examples require `1.1.0` or newer.
 
 | I want to... | Start here |
 | --- | --- |
@@ -16,6 +16,7 @@ examples need a repository checkout.
 
 ## Use TikZKit
 
+- [1.1.0 release notes](releases/1.1.0.md): personal libraries and rendering fixes.
 - [Getting started](getting-started.md): Node.js, browser, Markdown, and CLI
   examples.
 - [Personal TikZ libraries](custom-libraries.md): share the same TeX file

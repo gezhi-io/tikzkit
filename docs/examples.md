@@ -9,7 +9,7 @@ Choose a picture to open its SVG. The source links go to runnable TeX files.
 
 ## Starter gallery
 
-These six examples run with TikZKit `1.0.0` and the repository version.
+These six examples run with TikZKit `1.0.0` or newer.
 From the repository root, after `npm install`, try:
 
 ```sh
@@ -63,7 +63,7 @@ same directory. No TeX installation or extra data files are needed.
 
 The [fan-out and review examples](custom-libraries.md#two-more-diagrams)
 share node styles and commands instead of repeating them. These two examples
-require the repository version.
+require TikZKit `1.1.0` or newer.
 
 | [Fan-out source](../examples/custom-libraries/fan-out.tex) | [Review source](../examples/custom-libraries/review.tex) |
 | :---: | :---: |

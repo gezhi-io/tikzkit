@@ -14,13 +14,13 @@ All previews are TikZKit output. Select a diagram to open its complete TeX sourc
 
 | Geometry | 3D plotting | Flowcharts |
 | :---: | :---: | :---: |
-| [<img src="docs/images/readme/arbelos.png" width="280" alt="Arbelos construction">](test/fixtures/examples/latex-examples/arbelos.tex) | [<img src="docs/images/readme/3d-function-4.png" width="280" alt="Three-dimensional surface">](test/fixtures/examples/latex-examples/3d-function-4.tex) | [<img src="docs/images/readme/chains-multiple-joins-flowchart.png" width="280" alt="Flowchart with chained joins">](test/fixtures/examples/chains/multiple-joins-flowchart.tex) |
+| [<img src="https://raw.githubusercontent.com/gezhi-io/tikzkit/main/docs/images/readme/arbelos.png" width="280" alt="Arbelos construction">](test/fixtures/examples/latex-examples/arbelos.tex) | [<img src="https://raw.githubusercontent.com/gezhi-io/tikzkit/main/docs/images/readme/3d-function-4.png" width="280" alt="Three-dimensional surface">](test/fixtures/examples/latex-examples/3d-function-4.tex) | [<img src="https://raw.githubusercontent.com/gezhi-io/tikzkit/main/docs/images/readme/chains-multiple-joins-flowchart.png" width="280" alt="Flowchart with chained joins">](test/fixtures/examples/chains/multiple-joins-flowchart.tex) |
 | **Unit circle** | **Damped wave** | **State machine** |
-| [<img src="docs/images/examples/unit-circle.png" width="210" alt="Sine and cosine on a unit circle">](examples/gallery/unit-circle.tex) | [<img src="docs/images/examples/damped-wave.png" width="280" alt="Damped cosine between exponential envelopes">](examples/gallery/damped-wave.tex) | [<img src="docs/images/examples/state-machine.png" width="280" alt="Idle, Run and Wait transitions">](examples/gallery/state-machine.tex) |
+| [<img src="https://raw.githubusercontent.com/gezhi-io/tikzkit/main/docs/images/examples/unit-circle.png" width="210" alt="Sine and cosine on a unit circle">](examples/gallery/unit-circle.tex) | [<img src="https://raw.githubusercontent.com/gezhi-io/tikzkit/main/docs/images/examples/damped-wave.png" width="280" alt="Damped cosine between exponential envelopes">](examples/gallery/damped-wave.tex) | [<img src="https://raw.githubusercontent.com/gezhi-io/tikzkit/main/docs/images/examples/state-machine.png" width="280" alt="Idle, Run and Wait transitions">](examples/gallery/state-machine.tex) |
 | **Rosette** | **Data bars** | **RC filter** |
-| [<img src="docs/images/examples/rosette.png" width="210" alt="Rosette of 24 Bezier curves">](examples/gallery/rosette.tex) | [<img src="docs/images/examples/data-bars.png" width="280" alt="Four horizontal bars generated from a list">](examples/gallery/data-bars.tex) | [<img src="docs/images/examples/rc-filter.png" width="280" alt="CircuitikZ low-pass filter">](examples/gallery/rc-filter.tex) |
+| [<img src="https://raw.githubusercontent.com/gezhi-io/tikzkit/main/docs/images/examples/rosette.png" width="210" alt="Rosette of 24 Bezier curves">](examples/gallery/rosette.tex) | [<img src="https://raw.githubusercontent.com/gezhi-io/tikzkit/main/docs/images/examples/data-bars.png" width="280" alt="Four horizontal bars generated from a list">](examples/gallery/data-bars.tex) | [<img src="https://raw.githubusercontent.com/gezhi-io/tikzkit/main/docs/images/examples/rc-filter.png" width="280" alt="CircuitikZ low-pass filter">](examples/gallery/rc-filter.tex) |
 
-[Try six short examples](docs/examples.md#starter-gallery) · [Polar plots](docs/examples.md#polar-functions) · [Timelines](docs/examples.md#chronology) · [Compare eight diagrams with TeX](docs/images/examples/starter-comparison.png)
+[Try six short examples](docs/examples.md#starter-gallery) · [Polar plots](docs/examples.md#polar-functions) · [Timelines](docs/examples.md#chronology) · [Compare eight diagrams with TeX](https://raw.githubusercontent.com/gezhi-io/tikzkit/main/docs/images/examples/starter-comparison.png)
 
 ## Install
 
@@ -82,16 +82,17 @@ npx tikz2svg damped-wave.tex --strict -o wave.svg
 
 Share styles and commands with `\usetikzlibrary{gezhi}`.
 [Build a library, branch a flow and add a review loop](docs/custom-libraries.md).
-This requires the repository version, not npm `1.0.0`.
+Available since `1.1.0` through `customLibraries`, embedded TeX files and the
+CLI's `--library` option.
 
-[![A review process with a dashed return arrow](docs/images/examples/review.png)](examples/custom-libraries/review.tex)
+[![A review process with a dashed return arrow](https://raw.githubusercontent.com/gezhi-io/tikzkit/main/docs/images/examples/review.png)](examples/custom-libraries/review.tex)
 
 ## Visual Comparison
 
 Left to right: `tikztosvg`, TikZKit and the pixel difference.
 [Check supported features and known gaps](docs/extension-registry.md).
 
-![Stacked areas compared with the TeX reference](docs/images/readme/stacked-area-comparison.png)
+![Stacked areas compared with the TeX reference](https://raw.githubusercontent.com/gezhi-io/tikzkit/main/docs/images/readme/stacked-area-comparison.png)
 
 ## Develop
 

@@ -1,6 +1,6 @@
 {
   "name": "@gezhi-io/tikzkit",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A pure JavaScript TikZ semantic interpreter that renders supported TikZ to SVG.",
   "type": "module",
   "main": "./src/index.js",

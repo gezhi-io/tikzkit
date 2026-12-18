@@ -4,9 +4,11 @@ A library is a piece of TikZ source, not a fork of the renderer. Keep your
 colors, node styles and commands together. Register its **text** with TikZKit,
 then use `\usetikzlibrary{gezhi}` in each diagram that needs it.
 
-**Availability:** these examples use the repository version. The npm release
-`1.0.0` predates `customLibraries`, embedded libraries and `--library`.
-Run the commands from the checkout after `npm install`.
+**Availability:** install `@gezhi-io/tikzkit@^1.1.0` or newer for
+`customLibraries`, embedded libraries and `--library`. The workbench and
+example files live in the repository. Run the commands below from a checkout
+after `npm install`, or use `npx tikz2svg` in place of `node bin/tikz2svg.js`
+with your own files in an npm project.
 
 ## Try it in the workbench
 
@@ -97,7 +99,7 @@ console.log(result.svg);
 
 ### Browser and Markdown
 
-In a Vite app using this checkout, put the two example files next to your
+In a Vite app with TikZKit installed, put the two example files next to your
 module. `?raw` imports the file contents as strings. With another bundler,
 supply the equivalent strings from your application.
 

@@ -115,7 +115,7 @@ contains a [ready-to-run browser demo](../examples/npm-browser-demo).
 For this local demo, use your own trusted input.
 
 For reusable commands, colors and styles, see
-[Personal TikZ libraries](custom-libraries.md) in the repository version.
+[Personal TikZ libraries](custom-libraries.md) (TikZKit `1.1.0` or newer).
 
 ## 4. Render a PGFPlots Chart
 
