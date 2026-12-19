@@ -25,7 +25,7 @@ All previews are TikZKit output. Select a diagram to open its complete TeX sourc
 ## Install
 
 ```bash
-npm install @gezhi-io/tikzkit@1
+npm install @gezhi-io/tikzkit
 ```
 
 Use Node.js 20+ or a modern browser with a bundler.

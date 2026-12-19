@@ -15,7 +15,7 @@ Create a project with Node.js 20 or newer:
 mkdir tikzkit-demo
 cd tikzkit-demo
 npm init -y
-npm install @gezhi-io/tikzkit@1
+npm install @gezhi-io/tikzkit
 ```
 
 The `.mjs` extension lets Node.js use ES modules without changing `package.json`.
@@ -75,7 +75,7 @@ The easiest browser setup uses Vite:
 npm create vite@latest browser-demo -- --template vanilla
 cd browser-demo
 npm install
-npm install @gezhi-io/tikzkit@1
+npm install @gezhi-io/tikzkit
 ```
 
 Replace `src/main.js` with:

@@ -4,9 +4,10 @@ A library is a piece of TikZ source, not a fork of the renderer. Keep your
 colors, node styles and commands together. Register its **text** with TikZKit,
 then use `\usetikzlibrary{gezhi}` in each diagram that needs it.
 
-**Availability:** install `@gezhi-io/tikzkit@^1.1.0` or newer for
-`customLibraries`, embedded libraries and `--library`. The workbench and
-example files live in the repository. Run the commands below from a checkout
+**Requirements:** [Install TikZKit](getting-started.md#1-install) version
+`1.1.0` or newer for `customLibraries`, embedded libraries and `--library`.
+The workbench and example files live in the repository.
+Run the commands below from a checkout
 after `npm install`, or use `npx tikz2svg` in place of `node bin/tikz2svg.js`
 with your own files in an npm project.
 
